@@ -50,7 +50,7 @@ const state = {
   articles: [
     ...plains(3000, 30, 2),
     article(3007, 'read-one'),
-    article(3015, 'album', { image: 'https://cdn.example/a.jpg', source: 'instagram:@jeweller', author: '@jeweller',
+    article(3015, 'album', { image: 'https://cdn.example/a.jpg', source: 'instagram:following', author: '@jeweller',
       images: ['https://cdn.example/a.jpg', 'https://cdn.example/a-2.jpg', 'https://cdn.example/a-3.jpg'] }),
     article(3013, 'between', { image: 'https://news.example/pic.jpg', summary: 'Summary of between. More at https://example.org/more.', also: [{ url: 'https://other.example/x', source: 'rss:The Verge' }],
       quote: { author: '@jn@c.im', name: 'Jordan', text: 'The quoted post.', url: 'https://c.im/@jn/1', image: null },
@@ -316,6 +316,7 @@ assert.equal(await page.$(`${art} .gallery`), null, 'one picture: no strip');
 // An album: every picture in a strip, one at a time, with a count and arrows.
 const album = 'article[data-id="3015"]';
 assert.equal(await page.$(`${album} .curated-image`), null);
+assert.equal(await page.textContent(`${album} header .who strong`), '@jeweller on Instagram', 'whose post, not "following on Instagram"');
 assert.deepEqual(await page.$$eval(`${album} .gallery-item img`, (i) => i.map((x) => x.src.split('/').pop())), ['a.jpg', 'a-2.jpg', 'a-3.jpg']);
 assert.equal(await page.textContent(`${album} .gallery-count`), '1 / 3');
 assert.ok(await page.$eval(`${album} .gallery-step.prev`, (b) => b.disabled), 'nothing before the first');

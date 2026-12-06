@@ -1,42 +1,63 @@
-"""Instagram: every post from a handful of people, in order (no ads, no
-algorithm). Instagram shows nothing to the logged out, so this reads as a
-throwaway account (INSTAGRAM_USER, INSTAGRAM_PASSWORD), through the Android
-app's private API (instagrapi: the website's endpoints, which instaloader
-uses, refuse scripted logins outright), and gently, since
-Instagram flags accounts that look automated: one person per cycle, each at
-most every few hours. Its picture links expire, so pictures are saved here and
-served from /media.
+"""Instagram: every post from everyone the curator's account follows, read
+from its home timeline (no ads, no suggestions). Instagram shows nothing to the
+logged out, so this reads as a throwaway account (INSTAGRAM_USER,
+INSTAGRAM_PASSWORD), through the Android app's private API (instagrapi: the
+website's endpoints, which instaloader uses, refuse scripted logins outright).
 
-When it can't read (a failed login, Instagram asking "was this you?"), it says
-so in the app (`problem`) rather than going quiet."""
+Instagram flags accounts that look automated (this one was, on 5 Dec 2026,
+when it looked up four profiles every 15 minutes around the clock), so it is
+read the way a person uses the app: the home timeline, scrolled a page at a
+time until "You're all caught up", every 40–80 minutes at random, only between
+07:00 and 23:00 (TZ); the list of who it follows once a day, as the filter; the
+saved login used as it is, logging in again only when Instagram asks. That's
+about 20–40 requests a day, never more than CEILING. Its picture links expire,
+so pictures are saved here and served from /media.
+
+When it can't read (a failed login, Instagram asking "was this you?", the
+day's requests used up), it says so in the app (`problem`) rather than going
+quiet."""
 
 import json
 import logging
 import os
+import random
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import httpx
 
 from curator import store
-from curator.canon import short_title
+from curator.canon import item_id, short_title
 from curator.config import DATA, PUBLIC_URL
 from curator.items import item
+from curator.people import INSTAGRAM as SOURCE
 
 log = logging.getLogger(__name__)
 MEDIA = DATA / "media"
 PICTURES = MEDIA / "instagram"
 SESSION = DATA / "instagram-settings.json"  # the app "device" and its login, kept between runs
-FETCH_EVERY = timedelta(hours=3)
+READ_EVERY = (40, 80)  # minutes between reads, at random
+AWAKE = (7, 23)  # local hours it reads in
+MORNING = 45  # the first read of the day comes in 07:00–07:45
+FIRST_WAIT = (5, 30)  # minutes after a start-up, so redeploys don't burst
+PAGES = 4  # timeline pages per read at most
+CEILING = 60  # API requests a day, logins included
+FOLLOWING_EVERY = (20, 28)  # hours between looks at who it follows
 RETRY_LOGIN = timedelta(hours=6)  # repeated failed logins get an account locked
+CHALLENGED = timedelta(hours=24)  # after Instagram asks the account to verify itself
 # After Instagram refuses ("Please wait a few minutes"): an hour, doubling with
 # each refusal in a row up to a day, since every retry stretches the block.
 BACK_OFF = timedelta(hours=1)
 MAX_BACK_OFF = timedelta(days=1)
-FIRST_LOOK = timedelta(days=14)  # how far back a newly added person is read
-PER_FETCH = 12
+FIRST_LOOK = timedelta(days=14)  # older posts the timeline serves aren't taken
+AVATAR_AGE = timedelta(days=1)
 PROBLEM = "instagram_problem"
+NEXT_READ = "instagram_next_read"
+REQUESTS = "instagram_requests"  # {day, n}: requests made today (local)
+FOLLOWING = "instagram_following"  # {users: {pk: handle}, next}
 UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
                     "Chrome/130.0 Safari/537.36"}
+started = False  # whether this process has scheduled its first read
 
 
 def now() -> datetime:
@@ -47,6 +68,10 @@ def iso(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).isoformat(timespec="seconds")
 
 
+def local(dt: datetime) -> datetime:
+    return dt.astimezone(ZoneInfo(os.environ.get("TZ") or "UTC"))
+
+
 def problem(conn, text: str | None) -> None:
     if text:
         log.warning("instagram: %s", text)
@@ -55,19 +80,68 @@ def problem(conn, text: str | None) -> None:
         conn.commit()
 
 
-def due(conn, handles: set[str]) -> str | None:
-    """The person most overdue for a look, if anyone is."""
-    last = {h: store.get(conn, f"instagram_fetched:@{h}", "") for h in handles}
-    cutoff = iso(now() - FETCH_EVERY)
-    waiting = sorted((when, h) for h, when in last.items() if when < cutoff)
-    return waiting[0][1] if waiting else None
+# ── Pacing ───────────────────────────────────────────────────────────────────
 
+def awake(dt: datetime) -> bool:
+    return AWAKE[0] <= local(dt).hour < AWAKE[1]
+
+
+def morning(dt: datetime) -> datetime:
+    """A random time early in the next waking hours after `dt`."""
+    day = local(dt)
+    at = day.replace(hour=AWAKE[0], minute=0, second=0, microsecond=0)
+    if day.hour >= AWAKE[0]:
+        at += timedelta(days=1)
+    return (at + timedelta(minutes=random.uniform(0, MORNING))).astimezone(timezone.utc)
+
+
+def paced(dt: datetime) -> datetime:
+    """`dt`, or the next morning if it falls at night."""
+    return dt if awake(dt) else morning(dt)
+
+
+def next_read(dt: datetime) -> datetime:
+    return paced(dt + timedelta(minutes=random.uniform(*READ_EVERY)))
+
+
+def today() -> str:
+    return local(now()).date().isoformat()
+
+
+def spent(conn) -> int:
+    """API requests made today."""
+    c = store.get(conn, REQUESTS) or {}
+    return c.get("n", 0) if c.get("day") == today() else 0
+
+
+def spend(conn, n: int) -> None:
+    if n:
+        store.put(conn, REQUESTS, {"day": today(), "n": spent(conn) + n})
+
+
+class Spent(Exception):
+    """The day's requests are used up."""
+
+
+def ration(conn, cl) -> None:
+    """Makes the client refuse any request beyond the day's CEILING (it counts
+    its own, logins' included)."""
+    allowed = CEILING - spent(conn)
+    request = cl.private_request
+
+    def private_request(*args, **kwargs):
+        if cl.private_requests_count >= allowed:
+            raise Spent()
+        return request(*args, **kwargs)
+    cl.private_request = private_request
+
+
+# ── The session ──────────────────────────────────────────────────────────────
 
 def client(conn):
-    """A logged-in client: the saved login, checked (and renewed if Instagram
-    dropped it), else a fresh one. None if it can't log in."""
+    """A client with the saved login, if there is one: Instagram is asked
+    about it only when a read fails. None if it can't log in now."""
     from instagrapi import Client
-    from instagrapi.exceptions import ClientError
 
     user = os.environ.get("INSTAGRAM_USER")
     if not user:
@@ -76,28 +150,54 @@ def client(conn):
     failed = store.get(conn, "instagram_login_failed", "")
     if failed and failed > iso(now() - RETRY_LOGIN):
         return None
-    from curator.secrets import get_secret
-
     cl = Client()
     cl.delay_range = [2, 5]  # seconds between requests, like a person
-    try:
-        if SESSION.exists():
-            cl.load_settings(SESSION)
-        cl.login(user, get_secret("INSTAGRAM_PASSWORD"))
-    except (ClientError, RuntimeError) as e:
-        store.put(conn, "instagram_login_failed", iso(now()))
-        problem(conn, f"Couldn't log in to Instagram as {user} (trying again in a few hours): {e}")
-        return None
-    store.put(conn, "instagram_login_failed", "")
-    SESSION.parent.mkdir(parents=True, exist_ok=True)
-    cl.dump_settings(SESSION)
+    cl.with_challenge_flow = False  # a challenge stops everything; answering it is a person's job
+    if SESSION.exists():
+        cl.load_settings(SESSION)
+    ration(conn, cl)
     return cl
 
 
-def save(http: httpx.Client, url: str | None, name: str, refresh: bool = False) -> str | None:
-    """Saves a picture (once, unless `refresh`); its address here."""
+def login(conn, cl, again: bool = False) -> bool:
+    """Logs in (`again`: after Instagram dropped the saved login)."""
+    from instagrapi.exceptions import ClientError
+
+    from curator.secrets import get_secret
+
+    user = os.environ.get("INSTAGRAM_USER")
+    try:
+        cl.login(user, get_secret("INSTAGRAM_PASSWORD"), relogin=again)
+    except (ClientError, RuntimeError) as e:
+        if challenge(e):
+            raise  # collect pauses for a day
+        store.put(conn, "instagram_login_failed", iso(now()))
+        problem(conn, f"Couldn't log in to Instagram as {user} (trying again in a few hours): {e}")
+        return False
+    store.put(conn, "instagram_login_failed", "")
+    keep(cl)
+    return True
+
+
+def keep(cl) -> None:
+    """Saves the login (and the cookies Instagram renewed on the way)."""
+    SESSION.parent.mkdir(parents=True, exist_ok=True)
+    cl.dump_settings(SESSION)
+
+
+def challenge(e: Exception) -> bool:
+    from instagrapi.exceptions import ChallengeError
+
+    return isinstance(e, ChallengeError) or "challenge_required" in str(e)
+
+
+# ── Reading ──────────────────────────────────────────────────────────────────
+
+def save(http: httpx.Client, url: str | None, name: str, max_age: timedelta | None = None) -> str | None:
+    """Saves a picture (once, or again once older than `max_age`); its address here."""
     path = PICTURES / f"{name}.jpg"
-    if url and (refresh or not path.exists()):
+    old = path.exists() and max_age is not None and path.stat().st_mtime < (now() - max_age).timestamp()
+    if url and (old or not path.exists()):
         try:
             resp = http.get(url)
             resp.raise_for_status()
@@ -115,78 +215,142 @@ def pictures(media) -> list[str]:
     return [str(u) for u in urls if u]
 
 
-def from_post(media, handle: str, poster: dict, http: httpx.Client) -> dict:
+def from_post(media, http: httpx.Client) -> dict:
+    handle, user = media.user.username, media.user
+    avatar = str(user.profile_pic_url) if user.profile_pic_url else None
+    poster = {"name": user.full_name or "", "avatar": save(http, avatar, f"@{handle}", AVATAR_AGE) or ""}
     caption = (media.caption_text or "").strip()
     it = item(f"https://www.instagram.com/p/{media.code}/", short_title(caption) if caption else f"{poster['name'] or handle} on Instagram",
-              caption, f"instagram:@{handle}", f"@{handle}", media.taken_at, always_show=True)
+              caption, SOURCE, f"@{handle}", media.taken_at, always_show=True)
     # The first keeps the plain name: it's the card's picture wherever only one is shown.
     saved = [s for n, url in enumerate(pictures(media)) if (s := save(http, url, media.code if n == 0 else f"{media.code}-{n + 1}"))]
     return {**it, "image": saved[0] if saved else None, "images": saved if len(saved) > 1 else None, "quote": None, "poster": poster}
 
 
-class Private(Exception):
-    """A private account the throwaway account doesn't follow (yet)."""
+def advert(media: dict) -> bool:
+    return bool(media.get("injected") or media.get("ad_id") or media.get("ad_action") or media.get("is_paid_partnership"))
 
 
-def person(conn, cl, http: httpx.Client, handle: str) -> list[dict]:
-    """A person's posts since the last look (pinned ones too, if they're new)."""
-    from instagrapi.exceptions import ClientError
+def followed_posts(page: dict, following: set[str]) -> tuple[list, bool]:
+    """A timeline page's posts by people the account follows (by the daily
+    list, or, before there is one, by what the post says), and whether it
+    reached "You're all caught up" (what comes after it is suggestions)."""
+    from instagrapi.extractors import extract_media_v1
 
-    key = f"instagram:@{handle}"
-    since = store.get(conn, key, "") or iso(now() - FIRST_LOOK)
-    user = cl.user_info_by_username_v1(handle)
-    try:
-        medias = cl.user_medias_v1(user.pk, PER_FETCH)
-    except ClientError:
-        if user.is_private:  # Instagram says only "something went wrong"
-            raise Private(handle)
-        raise
-    avatar = str(user.profile_pic_url) if user.profile_pic_url else None
-    poster = {"name": user.full_name or "", "avatar": save(http, avatar, f"@{handle}", refresh=True) or ""}
-    posts = [m for m in medias if iso(m.taken_at) > since]
-    found = [from_post(m, handle, poster, http) for m in posts]
-    if found:
-        store.put(conn, key, max(it["published"] for it in found))
-    return found
+    posts = []
+    for entry in page.get("feed_items") or []:
+        if "end_of_feed_demarcator" in entry:
+            return posts, True
+        media = entry.get("media_or_ad") or entry.get("media")  # not suggested people, stories and the like
+        if not isinstance(media, dict) or advert(media):
+            continue
+        user = media.get("user") or {}
+        if str(user.get("pk")) in following if following else (user.get("friendship_status") or {}).get("following"):
+            try:
+                posts.append(extract_media_v1(media))
+            except (KeyError, ValueError) as e:  # a shape instagrapi doesn't know; the rest still count
+                log.warning("instagram post %s: %s", media.get("code"), e)
+    return posts, False
 
 
-def collect(conn, handles: set[str]) -> list[dict]:
-    """New posts from whoever is most overdue for a look."""
-    from instagrapi.exceptions import ClientError, LoginRequired, UserNotFound
+def known(conn, media) -> bool:
+    return conn.execute("SELECT 1 FROM items WHERE id = ?", (item_id(f"https://www.instagram.com/p/{media.code}/"),)).fetchone() is not None
 
-    handle = due(conn, handles) if handles else None
-    if not handle or store.get(conn, "instagram_paused_until", "") > iso(now()):
+
+def timeline(conn, cl, http: httpx.Client, found: list[dict]) -> None:
+    """New posts from the home timeline into `found`, a page at a time, until
+    a page brings nothing new, it's all caught up, or PAGES."""
+    following = set((store.get(conn, FOLLOWING) or {}).get("users") or {})
+    cutoff, max_id, codes = now() - FIRST_LOOK, None, set()
+    for _ in range(PAGES):
+        page = cl.get_timeline_feed("pull_to_refresh", max_id=max_id)
+        posts, caught_up = followed_posts(page, following)
+        new = [m for m in posts if m.taken_at > cutoff and m.code not in codes and not known(conn, m)]
+        codes |= {m.code for m in new}
+        found += [from_post(m, http) for m in new]
+        max_id = page.get("next_max_id")
+        if caught_up or not new or not max_id or not page.get("more_available", True):
+            break
+
+
+def follows(conn, cl) -> None:
+    """Who the account follows, once a day."""
+    if (store.get(conn, FOLLOWING) or {}).get("next", "") > iso(now()):
+        return
+    users = cl.user_following_v1(str(cl.user_id))
+    store.put(conn, FOLLOWING, {"users": {str(u.pk): u.username for u in users},
+                                "next": iso(now() + timedelta(hours=random.uniform(*FOLLOWING_EVERY)))})
+    log.info("instagram: following %d", len(users))
+
+
+def collect(conn) -> list[dict]:
+    """New posts from the accounts it follows, if a read is due."""
+    from instagrapi.exceptions import ClientError, LoginRequired
+
+    global started
+    if not started:
+        started = True
+        store.put(conn, NEXT_READ, max(store.get(conn, NEXT_READ, ""), iso(now() + timedelta(minutes=random.uniform(*FIRST_WAIT)))))
+    if store.get(conn, "instagram_paused_until", "") > iso(now()) or store.get(conn, NEXT_READ, "") > iso(now()):
         return []
-    cl = client(conn)
-    if not cl:
+    if not awake(now()):
+        store.put(conn, NEXT_READ, iso(morning(now())))
         return []
+    if spent(conn) >= CEILING:
+        return used_up(conn)
+    found: list[dict] = []
+    cl = None
     try:
+        cl = client(conn)
+        if not cl or not (cl.user_id or login(conn, cl)):
+            return []
         with httpx.Client(headers=UA, timeout=30, follow_redirects=True) as http:
-            found = person(conn, cl, http, handle)
-    except UserNotFound:
-        log.warning("instagram @%s: no such account", handle)
-        found = []
-    except Private:
-        # Not Instagram refusing: the others carry on. Looked at again in a few hours.
-        store.put(conn, f"instagram_fetched:@{handle}", iso(now()))
-        problem(conn, f"@{handle} is private: follow it from {os.environ.get('INSTAGRAM_USER')} to see its posts")
-        return []
+            try:
+                timeline(conn, cl, http, found)
+            except LoginRequired:
+                if not login(conn, cl, again=True):
+                    return found
+                timeline(conn, cl, http, found)
+        follows(conn, cl)
+    except Spent:
+        return found + used_up(conn)
     except LoginRequired as e:
-        problem(conn, f"Instagram logged us out (logging in again next time): {e}")
-        return []
-    except ClientError as e:
+        # Out again straight after logging in (or before the next read could):
+        # logging in every cycle is what a bot does, so it waits hours.
+        store.put(conn, "instagram_paused_until", iso(now() + RETRY_LOGIN))
+        problem(conn, f"Instagram logged us out (trying again in {RETRY_LOGIN.total_seconds() / 3600:g} h): {e}")
+        return found
+    except (ClientError, RuntimeError) as e:  # instagrapi raises some challenges as RuntimeError
+        if challenge(e):
+            until = now() + CHALLENGED
+            store.put(conn, "instagram_paused_until", iso(until))
+            problem(conn, f"Instagram asked {os.environ.get('INSTAGRAM_USER')} to verify; paused until "
+                          f"{local(until):%a %H:%M}: open the app as it and answer")
+            return found
         refusals = store.get(conn, "instagram_refusals", 0) + 1
         wait = min(BACK_OFF * 2 ** (refusals - 1), MAX_BACK_OFF)
         store.put(conn, "instagram_refusals", refusals)
         store.put(conn, "instagram_paused_until", iso(now() + wait))
-        problem(conn, f"Couldn't read @{handle} (trying again in {wait.total_seconds() / 3600:g} h): {e}")
-        return []
-    store.put(conn, f"instagram_fetched:@{handle}", iso(now()))
+        problem(conn, f"Couldn't read Instagram (trying again in {wait.total_seconds() / 3600:g} h): {e}")
+        return found
+    finally:
+        if cl:
+            spend(conn, cl.private_requests_count)
+            if cl.user_id:
+                keep(cl)
+            conn.commit()
+    store.put(conn, NEXT_READ, iso(next_read(now())))
     store.put(conn, "instagram_refusals", 0)
     problem(conn, None)
     conn.commit()
-    log.info("instagram @%s: %d new", handle, len(found))
+    log.info("instagram: %d new (%d requests today)", len(found), spent(conn))
     return found
+
+
+def used_up(conn) -> list:
+    store.put(conn, NEXT_READ, iso(morning(local(now()).replace(hour=AWAKE[1]))))  # tomorrow's
+    problem(conn, f"Today's {CEILING} Instagram requests are used up (so the account isn't flagged); reading again tomorrow")
+    return []
 
 
 def tidy(conn) -> int:

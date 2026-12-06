@@ -122,7 +122,7 @@ def test_only_feeds_that_are_due_are_fetched(db, monkeypatch):
     class Reader:
         sources = {"rss": [{"url": "https://blog.example/rss", "name": "Blog"}, {"url": "https://new.example/rss", "name": "New"}],
                    "mastodon_tags": set(), "bluesky_tags": set(), "mastodon_accounts": set(),
-                   "bluesky_people": set(), "instagram_people": set(), "mastodon_home": False}
+                   "bluesky_people": set(), "instagram_following": False, "mastodon_home": False}
         user = "alex"
 
     asked = []
@@ -135,7 +135,7 @@ def test_only_feeds_that_are_due_are_fetched(db, monkeypatch):
     monkeypatch.setattr(collect.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
     monkeypatch.setattr(collect, "now", lambda: NOW)
     monkeypatch.setattr(feeds, "now", lambda: NOW)
-    monkeypatch.setattr(collect.instagram, "collect", lambda conn, handles: [])
+    monkeypatch.setattr(collect.instagram, "collect", lambda conn: [])
     monkeypatch.setattr(collect.people, "mastodon", lambda conn, user: None)
     store.put(db, "rss:https://blog.example/rss", {"next": feeds.iso(NOW + H), "reason": "adaptive", "etag": '"v0"'})
     tally: dict = {}

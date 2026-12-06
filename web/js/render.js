@@ -350,9 +350,12 @@ function voteButtons(article, current, onVote) {
   });
 }
 
-// Shown instead of the raw source id ("rss:ABC News Top Stories").
-export function sourceLabel(source) {
+// Shown instead of the raw source id ("rss:ABC News Top Stories"). An
+// Instagram post's is just "Instagram" beside its poster, else whose it is
+// (`author`).
+export function sourceLabel(source, author) {
   const [kind, rest = ''] = (source || '').split(/:(.*)/s);
+  if (source === 'instagram:following') return author ? `${author} on Instagram` : 'Instagram';
   if (kind === 'rss') return rest;
   if (kind === 'mastodon' && rest.startsWith('home:')) return 'your Mastodon timeline';
   if (kind === 'mastodon') return /^[#@]/.test(rest) ? `${rest} on Mastodon` : 'Mastodon';
@@ -459,7 +462,7 @@ export function renderCurated(item, { onVote, onBookmark, onOpen }) {
         el('strong', { text: poster.name || item.author }),
         el('small', { text: [poster.name ? item.author : '', sourceLabel(item.source)].filter(Boolean).join(' · ') }))
       : el('div', { class: 'who' },
-        el('strong', { text: sourceLabel(item.source) }),
+        el('strong', { text: sourceLabel(item.source, item.author) }),
         el('small', { text: item.author || 'Article' })),
     link({ class: 'time', title: new Date(item.published).toLocaleString(), text: relTime(item.published) })));
 

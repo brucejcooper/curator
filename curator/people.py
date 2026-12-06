@@ -155,6 +155,9 @@ class Profile:
         return parse_sources(self.sources_yaml, self.user)
 
 
+INSTAGRAM = "instagram:following"  # every post from the accounts the curator's Instagram account follows
+
+
 def home_source(user_id: str) -> str:
     return f"mastodon:home:{user_id}"
 
@@ -185,8 +188,9 @@ def parse_sources(text: str, user_id: str) -> dict:
         "mastodon_accounts": {a.lstrip("@") for a in masto.get("accounts") or []},
         "bluesky_tags": set(bsky.get("hashtags") or []),
         "bluesky_people": {h.lstrip("@") for h in bsky.get("people") or []},
-        # Everything they post is shown: a few people, chosen by hand.
-        "instagram_people": {h.lstrip("@") for h in insta.get("people") or []},
+        # Every post from everyone the curator's Instagram account follows,
+        # all shown. A list of `people` (the old way) turns it on too.
+        "instagram_following": bool(insta.get("following") or insta.get("people")),
         "rules": sources.get("rules") or {},
         "target_per_day": feed.get("target_per_day", 100),
         "min_score": {"jev": 0.7, "local": 0.6, **(feed.get("min_score") or {})},
@@ -196,7 +200,7 @@ def parse_sources(text: str, user_id: str) -> dict:
             home_source(user_id): feed.get("home_min_score", 0.5),
         },
         "always": ({f"rss:{f['name']}" for f in fixed.get("rss") or [] if f.get("always_show")}
-                   | {f"instagram:@{h.lstrip('@')}" for h in insta.get("people") or []}),
+                   | ({INSTAGRAM} if insta.get("following") or insta.get("people") else set())),
         "trial": {},  # source key → name, for sources on trial
     }
     for entry in learned:
@@ -218,7 +222,7 @@ def parse_sources(text: str, user_id: str) -> dict:
     # Every source key this reader reads from: an item is theirs if it was seen in one.
     out["keys"] = ({f"rss:{f['name']}" for f in out["rss"]} | {f"mastodon:#{t}" for t in out["mastodon_tags"]}
                    | {f"bluesky:#{t}" for t in out["bluesky_tags"]} | {f"mastodon:@{a}" for a in out["mastodon_accounts"]}
-                   | {f"bluesky:@{h}" for h in out["bluesky_people"]} | {f"instagram:@{h}" for h in out["instagram_people"]}
+                   | {f"bluesky:@{h}" for h in out["bluesky_people"]} | ({INSTAGRAM} if out["instagram_following"] else set())
                    | {home_source(user_id)})
     return out
 

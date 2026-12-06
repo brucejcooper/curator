@@ -115,7 +115,7 @@ def me(conn, who: Who, request, body):
 
 def problems(conn, who: Who) -> list[str]:
     """Sources the curator can't read right now, for the app to say so."""
-    insta = who.profile and who.profile.sources["instagram_people"] and store.get(conn, instagram.PROBLEM)
+    insta = who.profile and who.profile.sources["instagram_following"] and store.get(conn, instagram.PROBLEM)
     return [insta] if insta else []
 
 

@@ -244,12 +244,12 @@ def test_the_social_cycle_publishes_only_the_readers_it_reaches(db, monkeypatch)
 def test_the_cycle_polls_only_what_isnt_live(db, mocked, monkeypatch):
     class Reader:
         sources = {"rss": [], "mastodon_tags": {"up", "down", "new"}, "bluesky_tags": {"sky"}, "mastodon_accounts": set(),
-                   "bluesky_people": set(), "instagram_people": set(), "mastodon_home": True}
+                   "bluesky_people": set(), "instagram_following": False, "mastodon_home": True}
         user = "alex"
 
     asked = []
     mocked["h"] = lambda req: asked.append(req.url.path) or httpx.Response(200, json={"posts": []} if "bsky" in req.url.host else [])
-    monkeypatch.setattr(collect.instagram, "collect", lambda conn, handles: [])
+    monkeypatch.setattr(collect.instagram, "collect", lambda conn: [])
     monkeypatch.setattr(collect.people, "mastodon", lambda conn, user: ("m.example", "sekrit", "1"))
     live = Social()
     long_ago = items.now() - timedelta(minutes=6)

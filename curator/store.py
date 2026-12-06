@@ -192,6 +192,9 @@ def migrate(conn: sqlite3.Connection) -> None:
         conn.execute("UPDATE items SET source = ? WHERE source = 'mastodon:home'", (f"mastodon:home:{OWNER}",))
     if "sightings" in tables:
         conn.execute("UPDATE OR IGNORE sightings SET source = ? WHERE source = 'mastodon:home'", (f"mastodon:home:{OWNER}",))
+        # Instagram was a few people, one source each; now it's everyone the account follows, one source.
+        conn.execute("""INSERT OR IGNORE INTO sightings SELECT item_id, 'instagram:following', url, seen FROM sightings
+                        WHERE source LIKE 'instagram:@%'""")
     if "events" in tables and "user" not in columns(conn, "events"):
         conn.execute("ALTER TABLE events ADD COLUMN user TEXT")
         conn.execute("UPDATE events SET user = ?", (OWNER,))

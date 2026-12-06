@@ -1,7 +1,7 @@
 """Collect candidate items for every reader at once: the RSS/Atom feeds,
-Mastodon and Bluesky hashtags and people, and Instagram people in anyone's
-sources (each fetched once), and each connected reader's own Mastodon home
-timeline. The hashtags and home timelines also arrive in real time
+Mastodon and Bluesky hashtags and people in anyone's sources (each fetched
+once), the curator's Instagram account's follows if anyone reads them, and
+each connected reader's own Mastodon home timeline. The hashtags and home timelines also arrive in real time
 (social.py), which shares the Mastodon and Bluesky code in posts.py."""
 
 import logging
@@ -21,7 +21,7 @@ def shared_sources(profiles: list) -> dict:
     """Everyone's sources, each once. A feed two readers both follow (maybe
     under different names) is fetched once and seen under each name."""
     feeds: dict[str, dict] = {}
-    tags, bsky, accounts, people_, insta = set(), set(), set(), set(), set()
+    tags, bsky, accounts, people_, insta = set(), set(), set(), set(), False
     for p in profiles:
         src = p.sources
         for f in src["rss"]:
@@ -31,9 +31,9 @@ def shared_sources(profiles: list) -> dict:
         bsky |= src["bluesky_tags"]
         accounts |= src["mastodon_accounts"]
         people_ |= src["bluesky_people"]
-        insta |= src["instagram_people"]
+        insta |= src["instagram_following"]
     return {"rss": list(feeds.values()), "mastodon_tags": tags, "bluesky_tags": bsky,
-            "mastodon_accounts": accounts, "bluesky_people": people_, "instagram_people": insta}
+            "mastodon_accounts": accounts, "bluesky_people": people_, "instagram_following": insta}
 
 
 def collect_all(conn, profiles: list, tally: dict | None = None, live=None) -> list[dict]:
@@ -63,7 +63,8 @@ def collect_all(conn, profiles: list, tally: dict | None = None, live=None) -> l
                 found += job()
             except (httpx.HTTPError, ValueError) as e:
                 log.warning("%s: %s", name, e)
-    found += instagram.collect(conn, sources["instagram_people"])
+    if sources["instagram_following"]:
+        found += instagram.collect(conn)
     # Hashtags and people, read with the owner's account.
     owner = people.mastodon(conn, OWNER)
     tags = [t for t in sorted(sources["mastodon_tags"]) if polled(f"mastodon:#{t}")]

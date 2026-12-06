@@ -1,0 +1,430 @@
+{
+ "num_results": 7,
+ "more_available": true,
+ "auto_load_more_enabled": true,
+ "is_direct_v2_enabled": true,
+ "next_max_id": "KGEBcursorPage2",
+ "pagination_info": {
+  "source": null,
+  "group_id": null
+ },
+ "feed_items": [
+  {
+   "media_or_ad": {
+    "taken_at": 1796520600,
+    "pk": "3001",
+    "id": "3001_1111",
+    "device_timestamp": 1796520600000000,
+    "media_type": 1,
+    "code": "POST1",
+    "client_cache_key": "x",
+    "filter_type": 0,
+    "can_viewer_reshare": true,
+    "caption": {
+     "pk": "30019",
+     "user_id": "1111",
+     "text": "A new ring, cast in recycled silver and set with a sapphire",
+     "type": 1,
+     "created_at": 1796520600
+    },
+    "like_count": 42,
+    "comment_count": 3,
+    "has_liked": false,
+    "image_versions2": {
+     "candidates": [
+      {
+       "width": 1080,
+       "height": 1350,
+       "url": "https://scontent-per1-1.cdninstagram.com/v/t51.2885-15/POST1_1080.jpg"
+      },
+      {
+       "width": 480,
+       "height": 600,
+       "url": "https://scontent-per1-1.cdninstagram.com/v/t51.2885-15/POST1_480.jpg"
+      }
+     ]
+    },
+    "original_width": 1080,
+    "original_height": 1350,
+    "user": {
+     "pk": "1111",
+     "pk_id": "1111",
+     "id": "1111",
+     "username": "jeweller",
+     "full_name": "A Jeweller",
+     "is_private": false,
+     "is_verified": false,
+     "profile_pic_id": "1111_1",
+     "profile_pic_url": "https://scontent-per1-1.cdninstagram.com/v/t51.2885-19/jeweller.jpg",
+     "friendship_status": {
+      "following": true,
+      "is_bestie": false,
+      "is_feed_favorite": false,
+      "is_restricted": false
+     }
+    },
+    "product_type": "feed",
+    "is_paid_partnership": false,
+    "organic_tracking_token": "tracking-token"
+   }
+  },
+  {
+   "stories_netego": {
+    "tracking_token": "t",
+    "hide_unit_if_seen": "no",
+    "id": 1
+   }
+  },
+  {
+   "media_or_ad": {
+    "taken_at": 1796515200,
+    "pk": "3003",
+    "id": "3003_3333",
+    "device_timestamp": 1796515200000000,
+    "media_type": 1,
+    "code": "AD1",
+    "client_cache_key": "x",
+    "filter_type": 0,
+    "can_viewer_reshare": true,
+    "caption": {
+     "pk": "30039",
+     "user_id": "3333",
+     "text": "Shop the sale",
+     "type": 1,
+     "created_at": 1796515200
+    },
+    "like_count": 42,
+    "comment_count": 3,
+    "has_liked": false,
+    "image_versions2": {
+     "candidates": [
+      {
+       "width": 1080,
+       "height": 1350,
+       "url": "https://scontent-per1-1.cdninstagram.com/v/t51.2885-15/AD1_1080.jpg"
+      },
+      {
+       "width": 480,
+       "height": 600,
+       "url": "https://scontent-per1-1.cdninstagram.com/v/t51.2885-15/AD1_480.jpg"
+      }
+     ]
+    },
+    "original_width": 1080,
+    "original_height": 1350,
+    "user": {
+     "pk": "3333",
+     "pk_id": "3333",
+     "id": "3333",
+     "username": "shinybrand",
+     "full_name": "Shiny Brand",
+     "is_private": false,
+     "is_verified": false,
+     "profile_pic_id": "3333_1",
+     "profile_pic_url": "https://scontent-per1-1.cdninstagram.com/v/t51.2885-19/shinybrand.jpg",
+     "friendship_status": {
+      "following": false,
+      "is_bestie": false,
+      "is_feed_favorite": false,
+      "is_restricted": false
+     }
+    },
+    "product_type": "feed",
+    "is_paid_partnership": false,
+    "organic_tracking_token": "tracking-token",
+    "injected": {
+     "label": "Sponsored",
+     "ad_id": "999",
+     "ad_title": "Shiny Brand"
+    },
+    "ad_id": "999",
+    "ad_action": "Shop now",
+    "dr_ad_type": 0
+   }
+  },
+  {
+   "media_or_ad": {
+    "taken_at": 1796508000,
+    "pk": "3002",
+    "id": "3002_2222",
+    "device_timestamp": 1796508000000000,
+    "media_type": 8,
+    "code": "ALBUM1",
+    "client_cache_key": "x",
+    "filter_type": 0,
+    "can_viewer_reshare": true,
+    "caption": {
+     "pk": "30029",
+     "user_id": "2222",
+     "text": "Kiln day: three new bowls",
+     "type": 1,
+     "created_at": 1796508000
+    },
+    "like_count": 42,
+    "comment_count": 3,
+    "has_liked": false,
+    "original_width": 1080,
+    "original_height": 1350,
+    "user": {
+     "pk": "2222",
+     "pk_id": "2222",
+     "id": "2222",
+     "username": "potter",
+     "full_name": "The Potter",
+     "is_private": false,
+     "is_verified": false,
+     "profile_pic_id": "2222_1",
+     "profile_pic_url": "https://scontent-per1-1.cdninstagram.com/v/t51.2885-19/potter.jpg",
+     "friendship_status": {
+      "following": true,
+      "is_bestie": false,
+      "is_feed_favorite": false,
+      "is_restricted": false
+     }
+    },
+    "product_type": "feed",
+    "is_paid_partnership": false,
+    "organic_tracking_token": "tracking-token",
+    "carousel_media": [
+     {
+      "pk": "300201",
+      "id": "300201_2222",
+      "media_type": 1,
+      "image_versions2": {
+       "candidates": [
+        {
+         "width": 1080,
+         "height": 1350,
+         "url": "https://scontent-per1-1.cdninstagram.com/v/t51.2885-15/ALBUM1-1_1080.jpg"
+        },
+        {
+         "width": 480,
+         "height": 600,
+         "url": "https://scontent-per1-1.cdninstagram.com/v/t51.2885-15/ALBUM1-1_480.jpg"
+        }
+       ]
+      }
+     },
+     {
+      "pk": "300202",
+      "id": "300202_2222",
+      "media_type": 2,
+      "image_versions2": {
+       "candidates": [
+        {
+         "width": 1080,
+         "height": 1350,
+         "url": "https://scontent-per1-1.cdninstagram.com/v/t51.2885-15/ALBUM1-2_1080.jpg"
+        },
+        {
+         "width": 480,
+         "height": 600,
+         "url": "https://scontent-per1-1.cdninstagram.com/v/t51.2885-15/ALBUM1-2_480.jpg"
+        }
+       ]
+      },
+      "video_versions": [
+       {
+        "type": 101,
+        "width": 720,
+        "height": 900,
+        "url": "https://scontent-per1-1.cdninstagram.com/v/clip.mp4"
+       }
+      ]
+     },
+     {
+      "pk": "300203",
+      "id": "300203_2222",
+      "media_type": 1,
+      "image_versions2": {
+       "candidates": [
+        {
+         "width": 1080,
+         "height": 1350,
+         "url": "https://scontent-per1-1.cdninstagram.com/v/t51.2885-15/ALBUM1-3_1080.jpg"
+        },
+        {
+         "width": 480,
+         "height": 600,
+         "url": "https://scontent-per1-1.cdninstagram.com/v/t51.2885-15/ALBUM1-3_480.jpg"
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "suggested_users": {
+    "id": "su1",
+    "type": 2,
+    "title": "Suggested for you",
+    "suggestions": [
+     {
+      "user": {
+       "pk": "5555",
+       "pk_id": "5555",
+       "id": "5555",
+       "username": "someone",
+       "full_name": "Someone",
+       "is_private": false,
+       "is_verified": false,
+       "profile_pic_id": "5555_1",
+       "profile_pic_url": "https://scontent-per1-1.cdninstagram.com/v/t51.2885-19/someone.jpg",
+       "friendship_status": {
+        "following": false,
+        "is_bestie": false,
+        "is_feed_favorite": false,
+        "is_restricted": false
+       }
+      },
+      "algorithm": "chaining",
+      "caption": "Suggested for you"
+     }
+    ]
+   }
+  },
+  {
+   "media_or_ad": {
+    "taken_at": 1796500800,
+    "pk": "3004",
+    "id": "3004_4444",
+    "device_timestamp": 1796500800000000,
+    "media_type": 1,
+    "code": "STRANGER1",
+    "client_cache_key": "x",
+    "filter_type": 0,
+    "can_viewer_reshare": true,
+    "caption": {
+     "pk": "30049",
+     "user_id": "4444",
+     "text": "Suggested to you",
+     "type": 1,
+     "created_at": 1796500800
+    },
+    "like_count": 42,
+    "comment_count": 3,
+    "has_liked": false,
+    "image_versions2": {
+     "candidates": [
+      {
+       "width": 1080,
+       "height": 1350,
+       "url": "https://scontent-per1-1.cdninstagram.com/v/t51.2885-15/STRANGER1_1080.jpg"
+      },
+      {
+       "width": 480,
+       "height": 600,
+       "url": "https://scontent-per1-1.cdninstagram.com/v/t51.2885-15/STRANGER1_480.jpg"
+      }
+     ]
+    },
+    "original_width": 1080,
+    "original_height": 1350,
+    "user": {
+     "pk": "4444",
+     "pk_id": "4444",
+     "id": "4444",
+     "username": "stranger",
+     "full_name": "A Stranger",
+     "is_private": false,
+     "is_verified": false,
+     "profile_pic_id": "4444_1",
+     "profile_pic_url": "https://scontent-per1-1.cdninstagram.com/v/t51.2885-19/stranger.jpg",
+     "friendship_status": {
+      "following": false,
+      "is_bestie": false,
+      "is_feed_favorite": false,
+      "is_restricted": false
+     }
+    },
+    "product_type": "feed",
+    "is_paid_partnership": false,
+    "organic_tracking_token": "tracking-token",
+    "explore": {
+     "explanation": "Suggested posts"
+    },
+    "explore_context": "",
+    "is_suggested": true
+   }
+  },
+  {
+   "end_of_feed_demarcator": {
+    "id": "end_of_feed_demarcator",
+    "group_set": {
+     "id": "feed_group_set",
+     "active_group_id": "past_posts",
+     "groups": [
+      {
+       "id": "past_posts",
+       "title": "Older posts",
+       "next_max_id": "KGEBold"
+      }
+     ]
+    },
+    "title": "You're all caught up",
+    "subtitle": "You've seen all new posts from the past 3 days."
+   }
+  },
+  {
+   "media_or_ad": {
+    "taken_at": 1796083200,
+    "pk": "3005",
+    "id": "3005_1111",
+    "device_timestamp": 1796083200000000,
+    "media_type": 1,
+    "code": "AFTER1",
+    "client_cache_key": "x",
+    "filter_type": 0,
+    "can_viewer_reshare": true,
+    "caption": {
+     "pk": "30059",
+     "user_id": "1111",
+     "text": "An older post, after the marker",
+     "type": 1,
+     "created_at": 1796083200
+    },
+    "like_count": 42,
+    "comment_count": 3,
+    "has_liked": false,
+    "image_versions2": {
+     "candidates": [
+      {
+       "width": 1080,
+       "height": 1350,
+       "url": "https://scontent-per1-1.cdninstagram.com/v/t51.2885-15/AFTER1_1080.jpg"
+      },
+      {
+       "width": 480,
+       "height": 600,
+       "url": "https://scontent-per1-1.cdninstagram.com/v/t51.2885-15/AFTER1_480.jpg"
+      }
+     ]
+    },
+    "original_width": 1080,
+    "original_height": 1350,
+    "user": {
+     "pk": "1111",
+     "pk_id": "1111",
+     "id": "1111",
+     "username": "jeweller",
+     "full_name": "A Jeweller",
+     "is_private": false,
+     "is_verified": false,
+     "profile_pic_id": "1111_1",
+     "profile_pic_url": "https://scontent-per1-1.cdninstagram.com/v/t51.2885-19/jeweller.jpg",
+     "friendship_status": {
+      "following": true,
+      "is_bestie": false,
+      "is_feed_favorite": false,
+      "is_restricted": false
+     }
+    },
+    "product_type": "feed",
+    "is_paid_partnership": false,
+    "organic_tracking_token": "tracking-token"
+   }
+  }
+ ],
+ "status": "ok"
+}
