@@ -45,7 +45,7 @@ class Fake:
     account follows, and every request made."""
 
     def __init__(self):
-        self.pages, self.following, self.fail, self.requests = [PAGE], dict(FOLLOWED), None, []
+        self.pages, self.following, self.fail, self.requests, self.seen = [PAGE], dict(FOLLOWED), None, [], []
         self.private_requests_count, self.user_id = 0, 99
 
     def private_request(self, endpoint, **kwargs):
@@ -54,8 +54,9 @@ class Fake:
         if self.fail:
             raise self.fail
 
-    def get_timeline_feed(self, reason, max_id=None):
+    def get_timeline_feed(self, reason, max_id=None, seen_posts=None):
         self.private_request("feed/timeline/")
+        self.seen.append(seen_posts)
         return self.pages[int(max_id or 0)]
 
     def user_following_v1(self, user_id):
@@ -133,12 +134,25 @@ def test_before_the_following_list_the_posts_own_follow_marker_decides_then_the_
     assert insta.requests.count("friendships/99/following/") == 1
 
 
-def test_paging_stops_at_a_page_with_nothing_new(db, insta, clock):
+def test_paging_goes_past_posts_already_taken_to_all_caught_up(db, insta, clock):
+    """Ranked: what it took last time can head the timeline, the new posts below."""
     store.put(db, instagram.FOLLOWING, {"users": FOLLOWED, "next": "9999"})
-    insta.pages = pages([post("seen", 30)])
+    insta.pages = pages([post("old", 30)])
     ingest(db, instagram.collect(db))
-    insta.pages = pages([post("a", 1)], [post("seen", 30)], [post("b", 40)])
-    assert codes(read(db, clock)) == ["a"] and len(insta.requests) == 3  # 1, then 2 of the 3 pages
+    marker = next(e for e in PAGE["feed_items"] if "end_of_feed_demarcator" in e)
+    insta.pages = pages([post("old", 30)], [post("a", 1)], [post("b", 2), marker, post("suggested", 3)], [post("c", 4)])
+    assert codes(read(db, clock)) == ["a", "b"] and len(insta.requests) == 4  # 1, then 3: the marker ends it
+
+
+def test_each_page_tells_instagram_the_posts_already_shown(db, insta, clock):
+    store.put(db, instagram.FOLLOWING, {"users": FOLLOWED, "next": "9999"})
+    insta.pages = pages([post("a", 1)], [post("b", 2)])
+    instagram.collect(db)
+    assert insta.seen == [None, ["a_1111"]]  # nothing shown yet, then the first page's
+    insta.pages = pages([post("c", 1)])
+    read(db, clock)
+    assert insta.seen[-1] == ["a_1111", "b_1111"]  # remembered between reads
+    assert store.get(db, instagram.SEEN) == ["a_1111", "b_1111", "c_1111"]
 
 
 def test_paging_stops_at_four_pages(db, insta):
@@ -171,7 +185,7 @@ def test_nothing_is_read_at_night_and_the_next_read_is_early_morning(db, insta, 
     assert perth(day, 7) <= at <= perth(day, 7, 45)
 
 
-def test_the_next_read_is_40_to_80_minutes_later_and_pushed_to_morning_at_night(db, insta, clock):
+def test_the_next_read_is_60_to_120_minutes_later_and_pushed_to_morning_at_night(db, insta, clock):
     for start in (perth(6, 10), perth(6, 22, 30)):
         for _ in range(20):
             store.put(db, instagram.NEXT_READ, "")
@@ -179,7 +193,7 @@ def test_the_next_read_is_40_to_80_minutes_later_and_pushed_to_morning_at_night(
             instagram.collect(db)
             at = datetime.fromisoformat(store.get(db, instagram.NEXT_READ))
             if start.astimezone(timezone(timedelta(hours=8))).hour == 10:
-                assert start + timedelta(minutes=40) <= at <= start + timedelta(minutes=80)
+                assert start + timedelta(minutes=60) <= at <= start + timedelta(minutes=120)
             else:
                 assert perth(7, 7) <= at <= perth(7, 7, 45)
 
@@ -222,7 +236,7 @@ def session(db, clock, tmp_path, monkeypatch):
     instagram.SESSION.write_text(json.dumps(settings))
     calls, timeline = [], [PAGE]
 
-    def feed(self, reason, max_id=None):
+    def feed(self, reason, max_id=None, seen_posts=None):
         calls.append("timeline")
         answer = timeline.pop(0)
         if isinstance(answer, Exception):

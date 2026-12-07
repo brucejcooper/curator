@@ -7,10 +7,11 @@ website's endpoints, which instaloader uses, refuse scripted logins outright).
 Instagram flags accounts that look automated (this one was, on 5 Dec 2026,
 when it looked up four profiles every 15 minutes around the clock), so it is
 read the way a person uses the app: the home timeline, scrolled a page at a
-time until "You're all caught up", every 40–80 minutes at random, only between
-07:00 and 23:00 (TZ); the list of who it follows once a day, as the filter; the
+time until "You're all caught up" (telling it which posts it has already
+shown, as the app does), every 60–120 minutes at random, only between 07:00
+and 23:00 (TZ); the list of who it follows once a day, as the filter; the
 saved login used as it is, logging in again only when Instagram asks. That's
-about 20–40 requests a day, never more than CEILING. Its picture links expire,
+about 15–45 requests a day, never more than CEILING. Its picture links expire,
 so pictures are saved here and served from /media.
 
 When it can't read (a failed login, Instagram asking "was this you?", the
@@ -36,7 +37,7 @@ log = logging.getLogger(__name__)
 MEDIA = DATA / "media"
 PICTURES = MEDIA / "instagram"
 SESSION = DATA / "instagram-settings.json"  # the app "device" and its login, kept between runs
-READ_EVERY = (40, 80)  # minutes between reads, at random
+READ_EVERY = (60, 120)  # minutes between reads, at random: ~11 a day, ≤ 4 pages each
 AWAKE = (7, 23)  # local hours it reads in
 MORNING = 45  # the first read of the day comes in 07:00–07:45
 FIRST_WAIT = (5, 30)  # minutes after a start-up, so redeploys don't burst
@@ -55,6 +56,7 @@ PROBLEM = "instagram_problem"
 NEXT_READ = "instagram_next_read"
 REQUESTS = "instagram_requests"  # {day, n}: requests made today (local)
 FOLLOWING = "instagram_following"  # {users: {pk: handle}, next}
+SEEN = "instagram_seen"  # ids of the posts the timeline has shown, the newest last
 UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
                     "Chrome/130.0 Safari/537.36"}
 started = False  # whether this process has scheduled its first read
@@ -257,20 +259,38 @@ def known(conn, media) -> bool:
     return conn.execute("SELECT 1 FROM items WHERE id = ?", (item_id(f"https://www.instagram.com/p/{media.code}/"),)).fetchone() is not None
 
 
+def shown(page: dict) -> list[str]:
+    """The ids of the posts a timeline page showed."""
+    return [m["id"] for e in page.get("feed_items") or [] if isinstance(m := e.get("media_or_ad") or e.get("media"), dict) and m.get("id")]
+
+
 def timeline(conn, cl, http: httpx.Client, found: list[dict]) -> None:
     """New posts from the home timeline into `found`, a page at a time, until
-    a page brings nothing new, it's all caught up, or PAGES."""
+    it's all caught up, or PAGES. Not until a page with nothing new: the
+    timeline is ranked, and posts already taken can come before new ones.
+    Each page tells Instagram which posts it has shown, so it moves on."""
     following = set((store.get(conn, FOLLOWING) or {}).get("users") or {})
-    cutoff, max_id, codes = now() - FIRST_LOOK, None, set()
-    for _ in range(PAGES):
-        page = cl.get_timeline_feed("pull_to_refresh", max_id=max_id)
-        posts, caught_up = followed_posts(page, following)
-        new = [m for m in posts if m.taken_at > cutoff and m.code not in codes and not known(conn, m)]
-        codes |= {m.code for m in new}
-        found += [from_post(m, http) for m in new]
-        max_id = page.get("next_max_id")
-        if caught_up or not new or not max_id or not page.get("more_available", True):
-            break
+    cutoff, max_id, codes, seen = now() - FIRST_LOOK, None, set(), store.get(conn, SEEN) or []
+    pages = posts_shown = followed = 0
+    caught_up = False
+    try:
+        while pages < PAGES:
+            page = cl.get_timeline_feed("pull_to_refresh", max_id=max_id, seen_posts=seen[-200:] or None)
+            pages += 1
+            posts, caught_up = followed_posts(page, following)
+            ids = shown(page)
+            posts_shown, followed = posts_shown + len(ids), followed + len(posts)
+            seen = [i for i in seen if i not in ids] + ids
+            new = [m for m in posts if m.taken_at > cutoff and m.code not in codes and not known(conn, m)]
+            codes |= {m.code for m in new}
+            found += [from_post(m, http) for m in new]
+            max_id = page.get("next_max_id")
+            if caught_up or not max_id or not page.get("more_available", True):
+                break
+    finally:
+        store.put(conn, SEEN, seen[-200:])
+        log.info("instagram timeline: %d pages, %d posts shown, %d followed, %d new%s", pages, posts_shown, followed,
+                 len(codes), ", all caught up" if caught_up else "")
 
 
 def follows(conn, cl) -> None:

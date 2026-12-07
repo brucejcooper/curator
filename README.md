@@ -78,7 +78,7 @@ A blank default means unset.
 | `MASTODON_SERVER`, `MASTODON_TOKEN` | `mastodon.social`, unset | The owner's Mastodon account, used to read the hashtags anyone follows (read-only); the token becomes the owner's connection at start-up if they have none (needs `CURATOR_SECRET_KEY`) |
 | `CURATOR_AGENT_TOKEN` | | The owner's Mac agent token, set at start-up if they have none (the agent sends the same) |
 | `CURATOR_FEED_PATH` | | The owner's feed address, set once at start-up |
-| `INSTAGRAM_USER`, `INSTAGRAM_PASSWORD` | | An Instagram account: the accounts it follows are read, for readers whose sources say `instagram: {following: true}`. Its home timeline every 40–80 min, 07:00–23:00 (`TZ`), at most 60 requests a day |
+| `INSTAGRAM_USER`, `INSTAGRAM_PASSWORD` | | An Instagram account: the accounts it follows are read, for readers whose sources say `instagram: {following: true}`. Its home timeline every 60–120 min, 07:00–23:00 (`TZ`), at most 60 requests a day |
 | `CURATOR_REGION` | `Australia` | Where "significant news" is judged from, e.g. `Perth, Australia` |
 | `CURATOR_CYCLE_MINUTES` | `15` | How often the loop collects, judges and publishes |
 | `CURATOR_DAILY_AT`, `TZ` | `04:30`, `UTC` | When the daily jobs run, and in which time zone |
