@@ -18,6 +18,7 @@ from curator.stories import ingest
 from conftest import FIXTURES
 
 PAGE = json.loads((FIXTURES / "instagram-timeline.json").read_text())  # a feed/timeline/ response, trimmed
+WRAPPED = json.loads((FIXTURES / "instagram-timeline-wrapped.json").read_text())  # posts inside other entries
 FOLLOWED = {"1111": "jeweller", "2222": "potter"}
 NOW = datetime(2026, 12, 6, 2, 0, tzinfo=timezone.utc)  # 10:00 in Perth
 
@@ -45,7 +46,7 @@ class Fake:
     account follows, and every request made."""
 
     def __init__(self):
-        self.pages, self.following, self.fail, self.requests, self.seen = [PAGE], dict(FOLLOWED), None, [], []
+        self.pages, self.following, self.fail, self.requests, self.seen, self.reasons = [PAGE], dict(FOLLOWED), None, [], [], []
         self.private_requests_count, self.user_id = 0, 99
 
     def private_request(self, endpoint, **kwargs):
@@ -57,6 +58,7 @@ class Fake:
     def get_timeline_feed(self, reason, max_id=None, seen_posts=None):
         self.private_request("feed/timeline/")
         self.seen.append(seen_posts)
+        self.reasons.append(reason)
         return self.pages[int(max_id or 0)]
 
     def user_following_v1(self, user_id):
@@ -132,6 +134,29 @@ def test_before_the_following_list_the_posts_own_follow_marker_decides_then_the_
     for _ in range(5):  # the rest of the day: the timeline only
         read(db, clock)
     assert insta.requests.count("friendships/99/following/") == 1
+
+
+def test_posts_inside_other_entries_are_found_and_a_nested_end_stops_the_read(db, insta, caplog):
+    """Reels, suggested-post carousels: a followed post in one is taken, a
+    stranger's beside it isn't; "all caught up" under another key ends it."""
+    store.put(db, instagram.FOLLOWING, {"users": FOLLOWED, "next": "9999"})
+    insta.pages = [WRAPPED, PAGE]
+    caplog.set_level("INFO", logger="curator.instagram")
+    found = instagram.collect(db)
+    assert codes(found) == ["REEL1", "POST2"] and insta.requests == ["feed/timeline/"]
+    assert found[0]["author"] == "@jeweller" and found[1]["author"] == "@potter"
+    assert ("instagram page 1: more, next, clips_netego/clips_netego×1 explore_story/suggested_posts×1 "
+            "feed_end/end_of_feed_demarcator×1 stories_netego×1") in caplog.text
+    assert "instagram page keys: client_feed_changelist_applied more_available next_max_id num_results pagination_info status" in caplog.text
+    assert "instagram timeline: 1 pages, 3 posts shown, 2 followed, 2 new, all caught up" in caplog.text
+    assert store.get(db, instagram.SEEN) == ["3101_1111", "3102_4444", "3103_2222"]  # the stranger's was shown too
+
+
+def test_scrolling_on_is_pagination_and_costs_no_more_requests(db, insta):
+    store.put(db, instagram.FOLLOWING, {"users": FOLLOWED, "next": "9999"})
+    insta.pages = pages([post("a", 1)], [post("b", 2)], [post("c", 3)])
+    instagram.collect(db)
+    assert insta.reasons == ["pull_to_refresh", "pagination", "pagination"] and len(insta.requests) == 3
 
 
 def test_paging_goes_past_posts_already_taken_to_all_caught_up(db, insta, clock):

@@ -22,6 +22,7 @@ import json
 import logging
 import os
 import random
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -233,35 +234,73 @@ def advert(media: dict) -> bool:
     return bool(media.get("injected") or media.get("ad_id") or media.get("ad_action") or media.get("is_paid_partnership"))
 
 
-def followed_posts(page: dict, following: set[str]) -> tuple[list, bool]:
-    """A timeline page's posts by people the account follows (by the daily
-    list, or, before there is one, by what the post says), and whether it
-    reached "You're all caught up" (what comes after it is suggestions)."""
+def is_post(node) -> bool:
+    return (isinstance(node, dict) and bool(node.get("id")) and bool(node.get("code")) and bool(node.get("taken_at"))
+            and isinstance(node.get("user"), dict) and bool(node["user"].get("pk")))
+
+
+def posts_in(node) -> list[dict]:
+    """Every post in an entry, however deep: a post on its own, or in a
+    wrapper (reels, a carousel of suggestions, …). A post's own album isn't
+    looked into."""
+    if is_post(node):
+        return [node]
+    values = node.values() if isinstance(node, dict) else node if isinstance(node, list) else []
+    return [post for value in values for post in posts_in(value)]
+
+
+def the_end(node) -> bool:
+    """Whether an entry is (or holds) "You're all caught up"."""
+    if isinstance(node, dict):
+        return any("end_of_feed" in key or (key in ("type", "id") and isinstance(value, str) and "end_of_feed" in value)
+                   or the_end(value) for key, value in node.items())
+    return isinstance(node, list) and any(the_end(value) for value in node)
+
+
+def kind(entry: dict) -> str:
+    """What an entry is: its key, and a wrapper's own type."""
+    key = next(iter(entry), "?")
+    inner = entry[key].get("type") if isinstance(entry.get(key), dict) else None
+    return f"{key}/{inner}" if isinstance(inner, str) else key
+
+
+def read_page(page: dict) -> tuple[list[dict], bool, Counter]:
+    """A timeline page's posts, wherever they sit in it, up to "You're all
+    caught up" (what comes after it is suggestions); whether it got there;
+    and how many entries of each kind it held."""
+    posts, kinds, ids = [], Counter(), set()
+    for entry in page.get("feed_items") or []:
+        if not isinstance(entry, dict):
+            continue
+        kinds[kind(entry)] += 1
+        if the_end(entry):
+            return posts, True, kinds
+        for post in posts_in(entry):
+            if post["id"] not in ids:
+                ids.add(post["id"])
+                posts.append(post)
+    return posts, False, kinds
+
+
+def followed_posts(posts: list[dict], following: set[str]) -> list:
+    """The posts by people the account follows (by the daily list, or,
+    before there is one, by what the post says), ads left out."""
     from instagrapi.extractors import extract_media_v1
 
-    posts = []
-    for entry in page.get("feed_items") or []:
-        if "end_of_feed_demarcator" in entry:
-            return posts, True
-        media = entry.get("media_or_ad") or entry.get("media")  # not suggested people, stories and the like
-        if not isinstance(media, dict) or advert(media):
+    out = []
+    for media in posts:
+        user = media["user"]
+        if advert(media) or not (str(user.get("pk")) in following if following else (user.get("friendship_status") or {}).get("following")):
             continue
-        user = media.get("user") or {}
-        if str(user.get("pk")) in following if following else (user.get("friendship_status") or {}).get("following"):
-            try:
-                posts.append(extract_media_v1(media))
-            except (KeyError, ValueError) as e:  # a shape instagrapi doesn't know; the rest still count
-                log.warning("instagram post %s: %s", media.get("code"), e)
-    return posts, False
+        try:
+            out.append(extract_media_v1(media))
+        except (KeyError, ValueError) as e:  # a shape instagrapi doesn't know; the rest still count
+            log.warning("instagram post %s: %s", media.get("code"), e)
+    return out
 
 
 def known(conn, media) -> bool:
     return conn.execute("SELECT 1 FROM items WHERE id = ?", (item_id(f"https://www.instagram.com/p/{media.code}/"),)).fetchone() is not None
-
-
-def shown(page: dict) -> list[str]:
-    """The ids of the posts a timeline page showed."""
-    return [m["id"] for e in page.get("feed_items") or [] if isinstance(m := e.get("media_or_ad") or e.get("media"), dict) and m.get("id")]
 
 
 def timeline(conn, cl, http: httpx.Client, found: list[dict]) -> None:
@@ -275,10 +314,17 @@ def timeline(conn, cl, http: httpx.Client, found: list[dict]) -> None:
     caught_up = False
     try:
         while pages < PAGES:
-            page = cl.get_timeline_feed("pull_to_refresh", max_id=max_id, seen_posts=seen[-200:] or None)
+            # Scrolling down is "pagination" to the app; only the first page is a pull to refresh.
+            page = cl.get_timeline_feed("pagination" if max_id else "pull_to_refresh", max_id=max_id, seen_posts=seen[-200:] or None)
             pages += 1
-            posts, caught_up = followed_posts(page, following)
-            ids = shown(page)
+            if pages == 1:
+                log.info("instagram page keys: %s", " ".join(sorted(k for k in page if k != "feed_items")))
+            on_page, caught_up, kinds = read_page(page)
+            log.info("instagram page %d: %s, %s, %s", pages, "more" if page.get("more_available") else "no more",
+                     "next" if page.get("next_max_id") else "no next",
+                     " ".join(f"{k}×{n}" for k, n in sorted(kinds.items())) or "empty")
+            posts = followed_posts(on_page, following)
+            ids = [m["id"] for m in on_page]
             posts_shown, followed = posts_shown + len(ids), followed + len(posts)
             seen = [i for i in seen if i not in ids] + ids
             new = [m for m in posts if m.taken_at > cutoff and m.code not in codes and not known(conn, m)]
