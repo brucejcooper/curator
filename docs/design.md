@@ -11,8 +11,9 @@ picks what each reader would want, learning from what they actually read.
 1. **Collect** from every reader's sources at once (each fetched once,
    however many readers follow it): RSS, Atom and JSON Feed feeds
    (feedparser reads no JSON Feed, so curator reads it itself), Instagram
-   (the home timeline of the account it reads as, on its own slower,
-   waking-hours schedule; see `instagram.py`), and the
+   (the home timeline of the account it reads as, and each profile it
+   follows once a day, on its own slower, waking-hours schedule; see
+   `instagram.py`), and the
    Mastodon and Bluesky people readers follow. Mastodon and Bluesky
    hashtags and each connected reader's own Mastodon home timeline arrive
    in real time instead (see *Social, in real time* below); the loop polls a

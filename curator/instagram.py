@@ -1,18 +1,20 @@
 """Instagram: every post from everyone the curator's account follows, read
-from its home timeline (no ads, no suggestions). Instagram shows nothing to the
-logged out, so this reads as a throwaway account (INSTAGRAM_USER,
-INSTAGRAM_PASSWORD), through the Android app's private API (instagrapi: the
+from its home timeline (no ads, no suggestions) and from each of their
+profiles once a day (the timeline shows only a few of them). Instagram shows
+nothing to the logged out, so this reads as a throwaway account
+(INSTAGRAM_USER, INSTAGRAM_PASSWORD), through the Android app's private API (instagrapi: the
 website's endpoints, which instaloader uses, refuse scripted logins outright).
 
 Instagram flags accounts that look automated (this one was, on 5 Dec 2026,
 when it looked up four profiles every 15 minutes around the clock), so it is
-read the way a person uses the app: the home timeline, scrolled a page at a
-time until "You're all caught up" (telling it which posts it has already
-shown, as the app does), every 60–120 minutes at random, only between 07:00
-and 23:00 (TZ); the list of who it follows once a day, as the filter; the
-saved login used as it is, logging in again only when Instagram asks. That's
-about 15–45 requests a day, never more than CEILING. Its picture links expire,
-so pictures are saved here and served from /media.
+read the way a person uses the app: the home timeline's first page (telling
+it which posts it has already shown, as the app does), every 60–120 minutes
+at random; each followed profile tapped once a day, at a random time, one at a
+time and at least PROFILE_GAP apart; only between 07:00 and 23:00 (TZ); the
+list of who it follows once a day, as the filter; the saved login used as it
+is, logging in again only when Instagram asks. That's about 30 requests a day
+(11 timeline pages, 19 profiles, 1 list), never more than CEILING. Its picture
+links expire, so pictures are saved here and served from /media.
 
 When it can't read (a failed login, Instagram asking "was this you?", the
 day's requests used up), it says so in the app (`problem`) rather than going
@@ -38,13 +40,17 @@ log = logging.getLogger(__name__)
 MEDIA = DATA / "media"
 PICTURES = MEDIA / "instagram"
 SESSION = DATA / "instagram-settings.json"  # the app "device" and its login, kept between runs
-READ_EVERY = (60, 120)  # minutes between reads, at random: ~11 a day, ≤ 4 pages each
+READ_EVERY = (60, 120)  # minutes between timeline reads, at random: ~11 a day, a page each
 AWAKE = (7, 23)  # local hours it reads in
 MORNING = 45  # the first read of the day comes in 07:00–07:45
 FIRST_WAIT = (5, 30)  # minutes after a start-up, so redeploys don't burst
-PAGES = 4  # timeline pages per read at most
+PAGES = 1  # timeline pages per read at most: the next ones only repeat the first (8–9 Dec 2026)
 CEILING = 60  # API requests a day, logins included
 FOLLOWING_EVERY = (20, 28)  # hours between looks at who it follows
+PROFILE_GAP = timedelta(minutes=20)  # at least this between two profile reads
+PROFILES_UNTIL = 22  # profiles fall due before this hour, so a queue of them is still read that day
+PROFILE_POSTS = 12  # a profile's newest posts, in its one request
+NO_ACCESS_RETRY = timedelta(days=7)  # a profile it may not read (private, gone) is tried again weekly
 RETRY_LOGIN = timedelta(hours=6)  # repeated failed logins get an account locked
 CHALLENGED = timedelta(hours=24)  # after Instagram asks the account to verify itself
 # After Instagram refuses ("Please wait a few minutes"): an hour, doubling with
@@ -58,6 +64,9 @@ NEXT_READ = "instagram_next_read"
 REQUESTS = "instagram_requests"  # {day, n}: requests made today (local)
 FOLLOWING = "instagram_following"  # {users: {pk: handle}, next}
 SEEN = "instagram_seen"  # ids of the posts the timeline has shown, the newest last
+PROFILES = "instagram_profiles"  # {pk: when its profile is next read}
+PROFILE_LAST = "instagram_profile_last"  # when a profile was last read
+NO_ACCESS = "instagram_no_access"  # {pk: since when it can't be read}
 UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
                     "Chrome/130.0 Safari/537.36"}
 started = False  # whether this process has scheduled its first read
@@ -105,6 +114,20 @@ def paced(dt: datetime) -> datetime:
 
 def next_read(dt: datetime) -> datetime:
     return paced(dt + timedelta(minutes=random.uniform(*READ_EVERY)))
+
+
+def later_today(dt: datetime) -> datetime:
+    """A random time in what's left of `dt`'s day for profiles, or tomorrow's."""
+    day = local(dt)
+    start = max(day, day.replace(hour=AWAKE[0], minute=0, second=0, microsecond=0))
+    end = day.replace(hour=PROFILES_UNTIL, minute=0, second=0, microsecond=0)
+    return (start + (end - start) * random.random()).astimezone(timezone.utc) if start < end else tomorrow(dt)
+
+
+def tomorrow(dt: datetime) -> datetime:
+    """A random time in the day for profiles after `dt`'s."""
+    at = local(dt).replace(hour=AWAKE[0], minute=0, second=0, microsecond=0) + timedelta(days=1)
+    return (at + timedelta(hours=random.uniform(0, PROFILES_UNTIL - AWAKE[0]))).astimezone(timezone.utc)
 
 
 def today() -> str:
@@ -285,13 +308,16 @@ def read_page(page: dict) -> tuple[list[dict], bool, Counter]:
 def followed_posts(posts: list[dict], following: set[str]) -> list:
     """The posts by people the account follows (by the daily list, or,
     before there is one, by what the post says), ads left out."""
+    return medias([media for media in posts if not advert(media) and (
+        str(media["user"].get("pk")) in following if following else (media["user"].get("friendship_status") or {}).get("following"))])
+
+
+def medias(posts: list[dict]) -> list:
+    """Posts as instagrapi's Media."""
     from instagrapi.extractors import extract_media_v1
 
     out = []
     for media in posts:
-        user = media["user"]
-        if advert(media) or not (str(user.get("pk")) in following if following else (user.get("friendship_status") or {}).get("following")):
-            continue
         try:
             out.append(extract_media_v1(media))
         except (KeyError, ValueError) as e:  # a shape instagrapi doesn't know; the rest still count
@@ -339,6 +365,59 @@ def timeline(conn, cl, http: httpx.Client, found: list[dict]) -> None:
                  len(codes), ", all caught up" if caught_up else "")
 
 
+def profile(conn, cl, http: httpx.Client, pk: str, found: list[dict]) -> None:
+    """New posts from a followed profile into `found`: its newest posts, in
+    one request, as the app asks when someone taps it. One it may not read
+    is noted once, and tried again in a week."""
+    from instagrapi.exceptions import ClientNotFoundError, PrivateAccount, UserNotFound
+
+    handle = ((store.get(conn, FOLLOWING) or {}).get("users") or {}).get(pk, pk)
+    no_access = store.get(conn, NO_ACCESS) or {}
+    store.put(conn, PROFILE_LAST, iso(now()))
+    try:
+        # instagrapi's user_medias_v1 sends this, but pages on for more and hides some errors (the ceiling's among them).
+        page = cl.private_request(f"feed/user/{pk}/", params={"max_id": "", "count": PROFILE_POSTS, "min_timestamp": None,
+                                                              "rank_token": cl.rank_token, "ranked_content": "true"})
+    except (PrivateAccount, UserNotFound, ClientNotFoundError) as e:
+        if pk not in no_access:
+            log.warning("instagram profile @%s: no access, trying again in %d days: %s", handle, NO_ACCESS_RETRY.days, e)
+            store.put(conn, NO_ACCESS, {**no_access, pk: iso(now())})
+        schedule(conn, pk, now() + NO_ACCESS_RETRY)
+        return
+    posts = medias([media for media in (page or {}).get("items") or [] if is_post(media)])
+    cutoff = now() - FIRST_LOOK
+    new = [m for m in posts if m.taken_at > cutoff and not known(conn, m)]
+    found += [from_post(m, http) for m in new]
+    if pk in no_access:
+        store.put(conn, NO_ACCESS, {k: v for k, v in no_access.items() if k != pk})
+    schedule(conn, pk, tomorrow(now()))
+    log.info("instagram profile @%s: %d posts, %d new", handle, len(posts), len(new))
+
+
+def schedule(conn, pk: str, at: datetime) -> None:
+    store.put(conn, PROFILES, {**(store.get(conn, PROFILES) or {}), pk: iso(at)})
+
+
+def profile_due(conn) -> str | None:
+    """The followed profile due to be read now, if any: the most overdue,
+    and none until PROFILE_GAP after the last. Brings the times up to date
+    with the following list first: a new follow is due later today (or
+    tomorrow), a dropped one is forgotten."""
+    following = (store.get(conn, FOLLOWING) or {}).get("users") or {}
+    times = store.get(conn, PROFILES) or {}
+    kept = {pk: times.get(pk) or iso(later_today(now())) for pk in following}
+    if kept != times:
+        store.put(conn, PROFILES, kept)
+        no_access = store.get(conn, NO_ACCESS) or {}
+        if set(no_access) - set(kept):
+            store.put(conn, NO_ACCESS, {pk: v for pk, v in no_access.items() if pk in kept})
+        conn.commit()
+    if store.get(conn, PROFILE_LAST, "") > iso(now() - PROFILE_GAP):
+        return None
+    due = sorted((at, pk) for pk, at in kept.items() if at <= iso(now()))
+    return due[0][1] if due else None
+
+
 def follows(conn, cl) -> None:
     """Who the account follows, once a day."""
     if (store.get(conn, FOLLOWING) or {}).get("next", "") > iso(now()):
@@ -350,17 +429,23 @@ def follows(conn, cl) -> None:
 
 
 def collect(conn) -> list[dict]:
-    """New posts from the accounts it follows, if a read is due."""
+    """New posts from the accounts it follows, if a read is due: the
+    timeline, or else one followed profile, never both at once."""
     from instagrapi.exceptions import ClientError, LoginRequired
 
     global started
     if not started:
         started = True
         store.put(conn, NEXT_READ, max(store.get(conn, NEXT_READ, ""), iso(now() + timedelta(minutes=random.uniform(*FIRST_WAIT)))))
-    if store.get(conn, "instagram_paused_until", "") > iso(now()) or store.get(conn, NEXT_READ, "") > iso(now()):
+    if store.get(conn, "instagram_paused_until", "") > iso(now()):
         return []
     if not awake(now()):
-        store.put(conn, NEXT_READ, iso(morning(now())))
+        if store.get(conn, NEXT_READ, "") <= iso(now()):
+            store.put(conn, NEXT_READ, iso(morning(now())))
+        return []
+    on_timeline = store.get(conn, NEXT_READ, "") <= iso(now())
+    pk = None if on_timeline else profile_due(conn)
+    if not on_timeline and not pk:
         return []
     if spent(conn) >= CEILING:
         return used_up(conn)
@@ -371,13 +456,15 @@ def collect(conn) -> list[dict]:
         if not cl or not (cl.user_id or login(conn, cl)):
             return []
         with httpx.Client(headers=UA, timeout=30, follow_redirects=True) as http:
+            read = (lambda: timeline(conn, cl, http, found)) if on_timeline else (lambda: profile(conn, cl, http, pk, found))
             try:
-                timeline(conn, cl, http, found)
+                read()
             except LoginRequired:
                 if not login(conn, cl, again=True):
                     return found
-                timeline(conn, cl, http, found)
-        follows(conn, cl)
+                read()
+        if on_timeline:
+            follows(conn, cl)
     except Spent:
         return found + used_up(conn)
     except LoginRequired as e:
@@ -405,7 +492,8 @@ def collect(conn) -> list[dict]:
             if cl.user_id:
                 keep(cl)
             conn.commit()
-    store.put(conn, NEXT_READ, iso(next_read(now())))
+    if on_timeline:
+        store.put(conn, NEXT_READ, iso(next_read(now())))
     store.put(conn, "instagram_refusals", 0)
     problem(conn, None)
     conn.commit()

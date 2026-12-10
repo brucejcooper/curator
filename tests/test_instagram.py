@@ -1,15 +1,19 @@
 """Instagram: every post from everyone the account follows, read from its home
-timeline like a person would (waking hours, at random, a few pages, a daily
-ceiling); trouble shows in the app."""
+timeline and each followed profile like a person would (waking hours, at
+random, a page, one profile at a time, a daily ceiling); trouble shows in the
+app."""
 
 import copy
 import json
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
+import random
+from collections import Counter
+
 import pytest
 from instagrapi import Client
-from instagrapi.exceptions import BadPassword, ChallengeRequired, LoginRequired, PleaseWaitFewMinutes
+from instagrapi.exceptions import BadPassword, ChallengeRequired, LoginRequired, PleaseWaitFewMinutes, PrivateAccount
 
 from curator import instagram, people, store
 from curator.judge import apply_shared_rules
@@ -43,17 +47,25 @@ def pages(*entries):
 
 class Fake:
     """Instagram as instagrapi's client sees it: timeline pages, who the
-    account follows, and every request made."""
+    account follows, each profile's posts (or why it can't be read), and
+    every request made, and when."""
 
-    def __init__(self):
+    def __init__(self, clock=None):
         self.pages, self.following, self.fail, self.requests, self.seen, self.reasons = [PAGE], dict(FOLLOWED), None, [], [], []
-        self.private_requests_count, self.user_id = 0, 99
+        self.private_requests_count, self.user_id, self.rank_token = 0, 99, "rank"
+        self.profiles, self.clock, self.times = {}, clock, []
 
     def private_request(self, endpoint, **kwargs):
         self.private_requests_count += 1
         self.requests.append(endpoint)
+        self.times.append(self.clock.at if self.clock else None)
         if self.fail:
             raise self.fail
+        if endpoint.startswith("feed/user/"):
+            posts = self.profiles.get(endpoint.split("/")[2], [])
+            if isinstance(posts, Exception):
+                raise posts
+            return {"items": [p["media_or_ad"] for p in posts], "more_available": True, "next_max_id": "x"}
 
     def get_timeline_feed(self, reason, max_id=None, seen_posts=None):
         self.private_request("feed/timeline/")
@@ -86,7 +98,7 @@ def insta(db, clock, tmp_path, monkeypatch):
     monkeypatch.setattr(instagram, "PICTURES", tmp_path / "media" / "instagram")
     monkeypatch.setattr(instagram, "SESSION", tmp_path / "session")
     monkeypatch.setattr(instagram, "save", lambda http, url, name, max_age=None: f"https://curator.example/media/instagram/{name}.jpg")
-    fake = Fake()
+    fake = Fake(clock)
 
     def client(conn):
         fake.__dict__.pop("private_request", None)
@@ -152,15 +164,17 @@ def test_posts_inside_other_entries_are_found_and_a_nested_end_stops_the_read(db
     assert store.get(db, instagram.SEEN) == ["3101_1111", "3102_4444", "3103_2222"]  # the stranger's was shown too
 
 
-def test_scrolling_on_is_pagination_and_costs_no_more_requests(db, insta):
+def test_scrolling_on_is_pagination_and_costs_no_more_requests(db, insta, monkeypatch):
+    monkeypatch.setattr(instagram, "PAGES", 4)
     store.put(db, instagram.FOLLOWING, {"users": FOLLOWED, "next": "9999"})
     insta.pages = pages([post("a", 1)], [post("b", 2)], [post("c", 3)])
     instagram.collect(db)
     assert insta.reasons == ["pull_to_refresh", "pagination", "pagination"] and len(insta.requests) == 3
 
 
-def test_paging_goes_past_posts_already_taken_to_all_caught_up(db, insta, clock):
+def test_paging_goes_past_posts_already_taken_to_all_caught_up(db, insta, clock, monkeypatch):
     """Ranked: what it took last time can head the timeline, the new posts below."""
+    monkeypatch.setattr(instagram, "PAGES", 4)
     store.put(db, instagram.FOLLOWING, {"users": FOLLOWED, "next": "9999"})
     insta.pages = pages([post("old", 30)])
     ingest(db, instagram.collect(db))
@@ -169,7 +183,8 @@ def test_paging_goes_past_posts_already_taken_to_all_caught_up(db, insta, clock)
     assert codes(read(db, clock)) == ["a", "b"] and len(insta.requests) == 4  # 1, then 3: the marker ends it
 
 
-def test_each_page_tells_instagram_the_posts_already_shown(db, insta, clock):
+def test_each_page_tells_instagram_the_posts_already_shown(db, insta, clock, monkeypatch):
+    monkeypatch.setattr(instagram, "PAGES", 4)
     store.put(db, instagram.FOLLOWING, {"users": FOLLOWED, "next": "9999"})
     insta.pages = pages([post("a", 1)], [post("b", 2)])
     instagram.collect(db)
@@ -180,10 +195,11 @@ def test_each_page_tells_instagram_the_posts_already_shown(db, insta, clock):
     assert store.get(db, instagram.SEEN) == ["a_1111", "b_1111", "c_1111"]
 
 
-def test_paging_stops_at_four_pages(db, insta):
+def test_a_read_is_one_page(db, insta):
+    """The next pages only repeat the first (8–9 Dec 2026)."""
     store.put(db, instagram.FOLLOWING, {"users": FOLLOWED, "next": "9999"})
     insta.pages = pages(*[[post(f"p{n}", n)] for n in range(6)])
-    assert codes(instagram.collect(db)) == ["p0", "p1", "p2", "p3"] and len(insta.requests) == 4
+    assert codes(instagram.collect(db)) == ["p0"] and insta.requests == ["feed/timeline/"]
 
 
 def test_a_post_older_than_a_fortnight_isnt_taken(db, insta):
@@ -230,7 +246,8 @@ def test_after_a_start_up_the_first_read_waits_5_to_30_minutes(db, insta, clock,
     assert NOW + timedelta(minutes=5) <= at <= NOW + timedelta(minutes=30)
 
 
-def test_the_61st_request_of_a_day_isnt_made(db, insta, clock):
+def test_the_61st_request_of_a_day_isnt_made(db, insta, clock, monkeypatch):
+    monkeypatch.setattr(instagram, "PAGES", 4)
     store.put(db, instagram.FOLLOWING, {"users": FOLLOWED, "next": "9999"})
     store.put(db, instagram.REQUESTS, {"day": "2026-12-06", "n": 59})
     insta.pages = pages([post("a", 1)], [post("b", 2)])
@@ -244,6 +261,113 @@ def test_the_61st_request_of_a_day_isnt_made(db, insta, clock):
     clock.at = perth(7, 7, 50)  # a new day
     insta.pages = pages([post("c", 0)])
     assert codes(read(db, clock)) == ["c"] and store.get(db, instagram.PROBLEM) is None
+
+
+# ── Each followed profile, once a day ────────────────────────────────────────
+
+MANY = {str(1000 + n): f"follow{n}" for n in range(19)}  # digitalbrewery's 19
+
+
+def every_tick(db, clock, until, step=timedelta(minutes=15)):
+    """collect, as the pipeline calls it: every 15 minutes."""
+    while clock.at < until:
+        ingest(db, instagram.collect(db))
+        clock.at += step
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_19_follows_are_each_read_about_daily_within_40_requests_a_day_and_none_at_night(db, insta, clock, seed):
+    """From a deploy at midnight, a few days of collect every 15 minutes."""
+    random.seed(seed)
+    insta.following = dict(MANY)
+    clock.at = perth(6, 0)
+    every_tick(db, clock, perth(10, 0))
+    times = [instagram.local(t) for t in insta.times]
+    assert max(Counter(t.day for t in times).values()) <= 40
+    assert all(7 <= t.hour < 23 for t in times)  # nothing at night
+    reads = [(t, r) for t, r in zip(times, insta.requests) if r.startswith("feed/user/")]
+    assert {r for t, r in reads if t < perth(7, 9)} == {f"feed/user/{pk}/" for pk in MANY}  # all by the next morning
+    last = {}
+    for t, r in reads:  # each about daily: one pushed to a morning waits longest
+        assert t - last.get(r, t) < timedelta(days=2)
+        last[r] = t
+    assert min(b - a for (a, _), (b, _) in zip(reads, reads[1:])) >= instagram.PROFILE_GAP
+    timeline = {t for t, r in zip(times, insta.requests) if r == "feed/timeline/"}
+    assert not timeline & {t for t, _ in reads}  # never a profile in the same tick as the timeline
+
+
+def test_a_profiles_new_posts_become_items_and_one_the_timeline_took_isnt_taken_twice(db, insta, clock, caplog):
+    caplog.set_level("INFO", logger="curator.instagram")
+    store.put(db, instagram.FOLLOWING, {"users": {"1111": "jeweller"}, "next": "9999"})
+    insta.pages = pages([post("seen", 2)])
+    ingest(db, instagram.collect(db))  # the timeline took "seen"
+    insta.profiles["1111"] = [post("seen", 2), post("fresh", 5), post("ancient", 24 * 30)]
+    store.put(db, instagram.PROFILES, {"1111": instagram.iso(clock.at)})
+    clock.at += timedelta(minutes=15)
+    found = instagram.collect(db)
+    assert codes(found) == ["fresh"] and found[0]["source"] == "instagram:following" and found[0]["author"] == "@jeweller"
+    assert insta.requests[-1] == "feed/user/1111/" and len(insta.requests) == 2
+    assert "instagram profile @jeweller: 3 posts, 1 new" in caplog.text
+    at = datetime.fromisoformat(store.get(db, instagram.PROFILES)["1111"])
+    assert perth(7, 7) <= at <= perth(7, 22)  # tomorrow, while awake
+
+
+def test_a_new_follow_is_due_later_today_and_a_dropped_one_is_forgotten(db, insta, clock):
+    store.put(db, instagram.FOLLOWING, {"users": FOLLOWED, "next": "9999"})
+    store.put(db, instagram.NEXT_READ, "9999")
+    store.put(db, instagram.PROFILES, {"1111": "9999", "3333": "9999"})
+    instagram.collect(db)
+    times = store.get(db, instagram.PROFILES)
+    assert set(times) == {"1111", "2222"} and times["1111"] == "9999"
+    assert NOW <= datetime.fromisoformat(times["2222"]) <= perth(6, 22)
+    clock.at = perth(6, 22, 30)  # too late today: tomorrow
+    store.put(db, instagram.PROFILES, {})
+    instagram.profile_due(db)
+    assert perth(7, 7) <= datetime.fromisoformat(store.get(db, instagram.PROFILES)["2222"]) <= perth(7, 22)
+
+
+def test_a_profile_it_may_not_read_is_noted_once_and_tried_again_in_a_week(db, insta, clock, caplog):
+    caplog.set_level("INFO", logger="curator.instagram")
+    store.put(db, instagram.FOLLOWING, {"users": {"1111": "jeweller"}, "next": "9999"})
+    store.put(db, instagram.NEXT_READ, "9999")
+    store.put(db, instagram.PROFILES, {"1111": instagram.iso(NOW)})
+    insta.profiles["1111"] = PrivateAccount("Not authorized to view user")
+    assert instagram.collect(db) == []
+    assert insta.requests == ["feed/user/1111/"] and caplog.text.count("@jeweller: no access") == 1
+    assert store.get(db, instagram.PROBLEM) is None and not store.get(db, "instagram_paused_until")
+    assert set(store.get(db, instagram.NO_ACCESS)) == {"1111"}
+    every_tick(db, clock, NOW + timedelta(days=7) - timedelta(minutes=1))
+    assert insta.requests == ["feed/user/1111/"]
+    every_tick(db, clock, NOW + timedelta(days=7, hours=1))
+    assert insta.requests == ["feed/user/1111/"] * 2 and caplog.text.count("@jeweller: no access") == 1
+    insta.profiles["1111"] = []  # let in at last
+    store.put(db, instagram.PROFILES, {"1111": instagram.iso(clock.at)})
+    instagram.collect(db)
+    assert store.get(db, instagram.NO_ACCESS) == {}
+
+
+def test_profiles_wait_for_the_gap_and_the_ceiling_stops_them_too(db, insta, clock):
+    store.put(db, instagram.FOLLOWING, {"users": FOLLOWED, "next": "9999"})
+    store.put(db, instagram.NEXT_READ, "9999")
+    store.put(db, instagram.PROFILES, {"1111": instagram.iso(NOW), "2222": instagram.iso(NOW)})
+    instagram.collect(db)
+    clock.at += timedelta(minutes=15)
+    instagram.collect(db)
+    assert insta.requests == ["feed/user/1111/"]  # the next only PROFILE_GAP later
+    store.put(db, instagram.REQUESTS, {"day": "2026-12-06", "n": 60})
+    clock.at += timedelta(minutes=15)
+    assert instagram.collect(db) == [] and insta.requests == ["feed/user/1111/"]
+    assert "60 Instagram requests are used up" in store.get(db, instagram.PROBLEM)
+
+
+def test_a_refusal_on_a_profile_pauses_everything(db, insta, clock):
+    store.put(db, instagram.FOLLOWING, {"users": FOLLOWED, "next": "9999"})
+    store.put(db, instagram.NEXT_READ, "9999")
+    store.put(db, instagram.PROFILES, {"1111": instagram.iso(NOW)})
+    insta.profiles["1111"] = PleaseWaitFewMinutes("Please wait a few minutes before you try again.")
+    instagram.collect(db)
+    assert "trying again in 1 h" in store.get(db, instagram.PROBLEM) and store.get(db, "instagram_paused_until")
+    assert store.get(db, instagram.PROFILES)["1111"] == instagram.iso(NOW)  # still due once it may read again
 
 
 # ── The session, and trouble ─────────────────────────────────────────────────
