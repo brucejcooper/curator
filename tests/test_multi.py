@@ -30,7 +30,7 @@ def test_judging_is_per_reader_and_only_for_what_they_follow(alex, db, monkeypat
                                     ("i4", "mastodon:#astronomy", "Cheap pills", "https://spam.example/4"),
                                     ("i5", "mastodon:#astronomy", "Chum", "https://c.example/5")]:
         db.execute("INSERT INTO items (id, url, canonical, title, summary, source, author, published, fetched, traits) "
-                   "VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?)", (iid, url, url, title, source, 'chris pirillo' if iid == 'i5' else '', now, now, '{"importance": {"score": 4.0}}'))
+                   "VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?)", (iid, url, url, title, source, 'pat spammer' if iid == 'i5' else '', now, now, '{"importance": {"score": 4.0}}'))
         db.execute("INSERT INTO sightings VALUES (?, ?, ?, ?)", (iid, source, url, now))
     db.commit()
     asked = []

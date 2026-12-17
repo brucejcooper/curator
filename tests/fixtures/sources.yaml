@@ -19,7 +19,7 @@ fixed:
 
 rules:
   blocked_domains: [spam.example]
-  blocked_authors: [Chris Pirillo]
+  blocked_authors: [Pat Spammer]
   drop_title_patterns:
     - '(?i)horoscope'
 
