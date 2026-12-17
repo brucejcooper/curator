@@ -229,6 +229,9 @@ def test_blocking_an_author_drops_their_items_and_can_be_undone(client, db):
     db.execute("INSERT OR IGNORE INTO sightings VALUES ('art-a', 'rss:Sky News Feed', 'https://n/art-a', '2026-01-01')")
     db.commit()
     assert client.post("/api/block", headers=auth(), json={"item_id": "nope"}).status_code == 422
+    cards = {c["item"]: c for c in client.get("/api/timeline?after=0&limit=10", headers=auth()).json()["items"]}
+    assert cards["art-a"]["writer"] == "Quinn Chum" and cards["art-b"]["writer"] == "Someone Else"
+    assert cards["art-new"]["writer"] == "" and cards["art-new"]["author"]  # no author: no 🚫, though the card names the source
     r = client.post("/api/block", headers=auth(), json={"item_id": "art-a"}).json()
     assert r["author"] == "Quinn Chum" and r["authors"] == ["Quinn Chum"]
     assert client.get("/api/blocks", headers=auth()).json() == {"authors": ["Quinn Chum"]}

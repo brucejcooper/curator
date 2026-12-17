@@ -86,7 +86,7 @@ def apply_reader_rules(conn, user: str, ids: list[str], rules: dict) -> None:
     """A reader's own rules (sources.yaml `rules:`): blocked_domains, blocked_authors
     (a person's name, any case; matches the item's author) and drop_title_patterns."""
     blocked = {d.lower() for d in rules.get("blocked_domains") or []}
-    authors = {a.lower().strip() for a in rules.get("blocked_authors") or []}
+    authors = {str(a).lower().strip() for a in rules.get("blocked_authors") or [] if a is not None} - {""}
     patterns = [re.compile(p) for p in rules.get("drop_title_patterns") or []]
     if not ids or not (blocked or authors or patterns):
         return
@@ -96,7 +96,7 @@ def apply_reader_rules(conn, user: str, ids: list[str], rules: dict) -> None:
         rule = None
         if any(".".join(parts[i:]) in blocked for i in range(len(parts))):
             rule = f"blocked domain {host}"
-        elif (row["author"] or "").lower().strip() in authors:
+        elif (row["author"] or "").lower().strip() in authors:  # (no author: "" is never in the set)
             rule = f"blocked author {row['author']}"
         elif hit := next((p.pattern for p in patterns if p.search(row["title"])), None):
             rule = f"title matches {hit}"

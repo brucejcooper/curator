@@ -102,3 +102,11 @@ def test_a_storys_other_coverage_includes_where_any_of_its_items_was_seen(db):
                     ("post", "mastodon:home:alex", "https://m.example/@a/1")])
     got = {a["source"] for a in also(db, {"story": "s", "id": "lead", "source": "bluesky:#x"})}
     assert got == {"mastodon:#x", "mastodon:home:alex"}
+
+
+def test_odd_blocked_author_entries_are_harmless(db):
+    now = "2026-10-02T00:00:00+00:00"
+    db.execute("INSERT INTO items (id, url, canonical, title, summary, source, author, published, fetched) "
+               "VALUES ('x', 'https://a.example/x', 'https://a.example/x', 'T', '', 's', NULL, ?, ?)", (now, now))
+    judge.apply_reader_rules(db, "alex", ["x"], {"blocked_authors": [None, "", 7, "  "]})
+    assert db.execute("SELECT COUNT(*) FROM judgments WHERE user = 'alex' AND rule IS NOT NULL").fetchone()[0] == 0

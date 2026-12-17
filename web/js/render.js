@@ -506,11 +506,11 @@ export function renderCurated(item, { onVote, onBookmark, onBlock, onOpen }) {
   if (onBookmark) {
     footer.append(actionButton('Bookmark', '🔖', 0, bookmarked, (on) => onBookmark(item, on)));
   }
-  if (onBlock && item.author) {
-    const ban = el('button', { type: 'button', class: 'act', title: `Never show ${item.author}`, 'aria-label': `Block ${item.author}` },
+  if (onBlock && item.writer) {
+    const ban = el('button', { type: 'button', class: 'act', title: `Never show ${item.writer}`, 'aria-label': `Block ${item.writer}` },
       el('span', { class: 'icon', text: '🚫' }));
     ban.addEventListener('click', async () => {
-      if (!confirm(`Never show anything by ${item.author}? You can undo this in Settings.`)) return;
+      if (!confirm(`Never show anything by ${item.writer}? You can undo this in Settings.`)) return;
       ban.disabled = true;
       try {
         await onBlock(item);

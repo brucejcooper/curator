@@ -234,6 +234,7 @@ def json_feed(conn, stories: list[dict], title: str, feed_url: str) -> dict:
             "authors": [{"name": s["author"] or s["source"]}],
             "tags": [s["lane"], s["source"]],
             "_curator": {
+                "writer": s["author"] or "",  # the real author, if any (`authors` falls back to the source)
                 "lane": s["lane"],
                 "decider": s["decider"],
                 "score": s["story_jev"] if s["decider"] == "jev" else s["story_local"],
