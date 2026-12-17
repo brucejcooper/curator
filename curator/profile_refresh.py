@@ -267,7 +267,7 @@ def onboard(conn, user: str, answers: dict) -> int:
         "feed": {"target_per_day": o.target_per_day, "min_score": {"jev": 0.7, "local": 0.6}, "home_min_score": 0.5},
         "fixed": {"rss": rss, "mastodon": {"home_timeline": True, "hashtags": o.mastodon_hashtags},
                   "bluesky": {"hashtags": o.bluesky_hashtags}},
-        "rules": {"blocked_domains": [], "drop_title_patterns": []},
+        "rules": {"blocked_domains": [], "blocked_authors": [], "drop_title_patterns": []},
     }
     sources_yaml = ("# What the curator collects for you. Edit `fixed` by hand; the daily job adds and\n"
                     "# retires entries under `learned`, with a reason and date on each.\n\n"

@@ -83,17 +83,21 @@ def apply_shared_rules(conn, ids: list[str]) -> None:
 
 
 def apply_reader_rules(conn, user: str, ids: list[str], rules: dict) -> None:
-    """A reader's own rules (sources.yaml `rules:`): blocked_domains and drop_title_patterns."""
+    """A reader's own rules (sources.yaml `rules:`): blocked_domains, blocked_authors
+    (a person's name, any case; matches the item's author) and drop_title_patterns."""
     blocked = {d.lower() for d in rules.get("blocked_domains") or []}
+    authors = {a.lower().strip() for a in rules.get("blocked_authors") or []}
     patterns = [re.compile(p) for p in rules.get("drop_title_patterns") or []]
-    if not ids or not (blocked or patterns):
+    if not ids or not (blocked or authors or patterns):
         return
-    for row in conn.execute(f"SELECT id, canonical, title FROM items WHERE id IN ({marks(ids)})", ids).fetchall():
+    for row in conn.execute(f"SELECT id, canonical, title, author FROM items WHERE id IN ({marks(ids)})", ids).fetchall():
         host = row["canonical"].split("/")[2]
         parts = host.split(".")
         rule = None
         if any(".".join(parts[i:]) in blocked for i in range(len(parts))):
             rule = f"blocked domain {host}"
+        elif (row["author"] or "").lower().strip() in authors:
+            rule = f"blocked author {row['author']}"
         elif hit := next((p.pattern for p in patterns if p.search(row["title"])), None):
             rule = f"title matches {hit}"
         if rule:
