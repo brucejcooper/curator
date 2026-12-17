@@ -73,6 +73,7 @@ def old_articles(user: str) -> list[dict]:
             "summary": reader.without_quote(it.get("content_text") or "", c.get("quote")), "quote": c.get("quote"), "poster": c.get("poster"),
             "image": it.get("image"), "images": c.get("images"), "published": it.get("date_published"),
             "author": (it.get("authors") or [{}])[0].get("name") or "", "source": c.get("source", ""),
+            "writer": c.get("writer") or "",
             "lane": c.get("lane", "main"), "reason": c.get("reason") or "", "also": c.get("also") or [],
             "trial": c.get("trial"), "via": c.get("via") or [],
         })
