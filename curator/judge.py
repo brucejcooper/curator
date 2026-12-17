@@ -106,6 +106,17 @@ def apply_reader_rules(conn, user: str, ids: list[str], rules: dict) -> None:
     conn.commit()
 
 
+def blocked_authors(conn, user: str) -> list[str]:
+    """The authors a reader banned from the app (their `blocked_authors` rules add to these)."""
+    return [r["value"] for r in conn.execute("SELECT value FROM user_blocks WHERE user = ? AND kind = 'author'", (user,))]
+
+
+def reader_rules(conn, profile: Profile) -> dict:
+    """The reader's sources.yaml rules plus the authors they banned in the app."""
+    rules = profile.sources["rules"]
+    return {**rules, "blocked_authors": [*(rules.get("blocked_authors") or []), *blocked_authors(conn, profile.user)]}
+
+
 def visible(conn, keys: set[str], ids: list[str]) -> list[str]:
     """The items among `ids` seen in one of a reader's sources."""
     if not ids or not keys:
@@ -275,6 +286,6 @@ def judge_for(conn, profile: Profile, ids: list[str]) -> None:
     mine = visible(conn, profile.sources["keys"], ids)
     if not mine:
         return
-    apply_reader_rules(conn, profile.user, mine, profile.sources["rules"])
+    apply_reader_rules(conn, profile.user, mine, reader_rules(conn, profile))
     judge_jev(conn, profile, mine)
     judge_local(conn, profile, mine)

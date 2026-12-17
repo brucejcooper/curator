@@ -313,6 +313,20 @@ export class Api {
     return this.request('/api/bookmark', { method: 'POST', body: { ...target, on } });
   }
 
+  // Ban an article's author (`{ item_id }`) or a named one (`{ author }`); the
+  // reply lists everyone you've banned. Unblocking takes the same.
+  block(target) {
+    return this.request('/api/block', { method: 'POST', body: target });
+  }
+
+  unblock(target) {
+    return this.request('/api/unblock', { method: 'POST', body: target });
+  }
+
+  blocks() {
+    return this.request('/api/blocks');
+  }
+
   bookmarks() {
     return this.request('/api/bookmarks');
   }

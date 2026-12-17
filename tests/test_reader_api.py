@@ -221,3 +221,18 @@ def test_wrappers_reach_the_app_and_the_cost_shows_on_status(client, db):
     page = client.get("/status").text
     assert "2 of 10 new items followed, 3 hops down" in page and "1 Haiku (900 tokens; cap 300" in page and "0.30 model calls per new item" in page
     assert "4 put in a story by a link, 3 close ones Jev kept apart, 1 leads kept or given to an original" in page
+
+
+def test_blocking_an_author_drops_their_items_and_can_be_undone(client, db):
+    db.execute("UPDATE items SET author = 'Quinn Chum' WHERE id = 'art-a'")
+    db.execute("UPDATE items SET author = 'Someone Else' WHERE id = 'art-b'")
+    db.execute("INSERT OR IGNORE INTO sightings VALUES ('art-a', 'rss:Sky News Feed', 'https://n/art-a', '2026-01-01')")
+    db.commit()
+    assert client.post("/api/block", headers=auth(), json={"item_id": "nope"}).status_code == 422
+    r = client.post("/api/block", headers=auth(), json={"item_id": "art-a"}).json()
+    assert r["author"] == "Quinn Chum" and r["authors"] == ["Quinn Chum"]
+    assert client.get("/api/blocks", headers=auth()).json() == {"authors": ["Quinn Chum"]}
+    rule = lambda i: (db.execute("SELECT rule FROM judgments WHERE user = 'alex' AND item_id = ?", (i,)).fetchone() or [None])[0]
+    assert rule("art-a") == "blocked author Quinn Chum" and rule("art-b") is None
+    client.post("/api/unblock", headers=auth(), json={"author": "quinn chum"})
+    assert client.get("/api/blocks", headers=auth()).json() == {"authors": []} and rule("art-a") is None

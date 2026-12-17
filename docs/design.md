@@ -126,7 +126,8 @@ picks what each reader would want, learning from what they actually read.
    content (sponsored, an advertorial; a confident yes drops it for
    everyone, a likely one only demotes it). Then, for each reader who follows
    one of its sources: their own rules (blocked domains, blocked authors by
-   name, title patterns), their own questions (relevance,
+   name, title patterns; 🚫 on a card in the app blocks its author at once, and
+   Settings lists and undoes those), their own questions (relevance,
    topic) with their profile as context, and their local model.
 5. **Publish** each reader's feed: the deciding classifier's stories that
    clear their bar, up to a daily ceiling (a slow day gives a short feed,

@@ -529,6 +529,7 @@ class Reader {
     return renderCurated(entry, {
       onVote: (it, vote) => this.api.vote({ item_id: it.item }, vote),
       onBookmark: (it, on) => this.api.bookmark({ item_id: it.item }, on),
+      onBlock: (it) => this.api.block({ item_id: it.item }),
       onOpen: (it) => this.api.event({ item_id: it.item }, 'open'),
     });
   }
@@ -1186,6 +1187,7 @@ class Reader {
       store.set(this.settingsKey, this.settings);
     };
     this.settingsMastodon();
+    this.settingsBlocked();
     $('#feed-url').value = this.me.feed_url;
     $('#feed-url').onfocus = (e) => e.target.select();
     $('#agent-info').textContent = this.me.agent
@@ -1243,6 +1245,28 @@ class Reader {
       reload();
     };
     dlg.showModal();
+  }
+
+  // Settings → the authors you've blocked, each with an Unblock.
+  async settingsBlocked() {
+    const list = $('#blocked-authors');
+    const show = (authors) => {
+      $('#blocked-group').hidden = !authors.length;
+      list.replaceChildren(...authors.map((a) => el('li', {},
+        el('span', { text: a }), ' ',
+        el('button', { type: 'button', class: 'linklike', text: 'Unblock', onclick: async () => {
+          try {
+            show((await this.api.unblock({ author: a })).authors);
+          } catch (err) {
+            showError(err);
+          }
+        } }))));
+    };
+    try {
+      show((await this.api.blocks()).authors || []);
+    } catch {
+      $('#blocked-group').hidden = true;
+    }
   }
 
   settingsMastodon() {
