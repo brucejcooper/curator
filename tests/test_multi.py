@@ -27,9 +27,10 @@ def test_judging_is_per_reader_and_only_for_what_they_follow(alex, db, monkeypat
     for iid, source, title, url in [("i1", "mastodon:#astronomy", "A comet", "https://a.example/1"),
                                     ("i2", "rss:Not Alex's", "Something else", "https://b.example/2"),
                                     ("i3", "mastodon:#astronomy", "Your horoscope", "https://a.example/3"),
-                                    ("i4", "mastodon:#astronomy", "Cheap pills", "https://spam.example/4")]:
+                                    ("i4", "mastodon:#astronomy", "Cheap pills", "https://spam.example/4"),
+                                    ("i5", "mastodon:#astronomy", "Chum", "https://c.example/5")]:
         db.execute("INSERT INTO items (id, url, canonical, title, summary, source, author, published, fetched, traits) "
-                   "VALUES (?, ?, ?, ?, '', ?, '', ?, ?, ?)", (iid, url, url, title, source, now, now, '{"importance": {"score": 4.0}}'))
+                   "VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?)", (iid, url, url, title, source, 'pat spammer' if iid == 'i5' else '', now, now, '{"importance": {"score": 4.0}}'))
         db.execute("INSERT INTO sightings VALUES (?, ?, ?, ?)", (iid, source, url, now))
     db.commit()
     asked = []
@@ -41,10 +42,10 @@ def test_judging_is_per_reader_and_only_for_what_they_follow(alex, db, monkeypat
 
     monkeypatch.setattr(judge, "ask", fake_ask)
     monkeypatch.setattr(judge, "judge_local", lambda conn, p, ids=None: None)
-    judge.judge_for(db, alex, ["i1", "i2", "i3", "i4"])
+    judge.judge_for(db, alex, ["i1", "i2", "i3", "i4", "i5"])
     assert asked == ["i1"]  # not i2 (not Alex's source); not i3/i4 (Alex's own rules)
     rows = {r["item_id"]: (r["rule"], r["jev_score"]) for r in db.execute("SELECT * FROM judgments WHERE user = 'alex'")}
-    assert rows["i3"][0].startswith("title matches") and rows["i4"][0].startswith("blocked domain")
+    assert rows["i3"][0].startswith("title matches") and rows["i4"][0].startswith("blocked domain") and rows["i5"][0].startswith("blocked author")
     assert rows["i1"][1] >= 0.9 * 1.0 - 1e-9  # off-interest, but major news (a shared trait) carries it
 
 
@@ -101,3 +102,11 @@ def test_a_storys_other_coverage_includes_where_any_of_its_items_was_seen(db):
                     ("post", "mastodon:home:alex", "https://m.example/@a/1")])
     got = {a["source"] for a in also(db, {"story": "s", "id": "lead", "source": "bluesky:#x"})}
     assert got == {"mastodon:#x", "mastodon:home:alex"}
+
+
+def test_odd_blocked_author_entries_are_harmless(db):
+    now = "2026-10-02T00:00:00+00:00"
+    db.execute("INSERT INTO items (id, url, canonical, title, summary, source, author, published, fetched) "
+               "VALUES ('x', 'https://a.example/x', 'https://a.example/x', 'T', '', 's', NULL, ?, ?)", (now, now))
+    judge.apply_reader_rules(db, "alex", ["x"], {"blocked_authors": [None, "", 7, "  "]})
+    assert db.execute("SELECT COUNT(*) FROM judgments WHERE user = 'alex' AND rule IS NOT NULL").fetchone()[0] == 0

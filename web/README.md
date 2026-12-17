@@ -21,7 +21,7 @@ the curator's `/api/` (see `../README.md`).
 - **Position**: kept on the server per reader (`PUT /api/position`, which
   never moves it back), plus a copy in `localStorage` for the moments it
   can't be reached. On start the further of the two wins.
-- **Reading actions**: 👍/👎 and 🔖 on every card.
+- **Reading actions**: 👍/👎 and 🔖 on every card, and 🚫 to block the card's author (`POST /api/block {item_id}`; `/api/unblock`, `GET /api/blocks`). Blocked authors are listed in Settings with an Unblock.
 - **Mastodon posts** (`kind: "status"`, the post as Mastodon sends it) only
   come in two places, with a Mastodon connection: your Mastodon bookmarks
   (`GET /api/bookmarks`, its `posts`) and threads (`GET /api/thread/<id>`,

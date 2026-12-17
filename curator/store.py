@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS judgments (  -- how an item was judged for one reader
 CREATE INDEX IF NOT EXISTS judgments_item ON judgments(item_id);
 CREATE TABLE IF NOT EXISTS user_votes (user TEXT, item_id TEXT, vote INTEGER, time TEXT, PRIMARY KEY (user, item_id));
 CREATE TABLE IF NOT EXISTS user_bookmarks (user TEXT, item_id TEXT, time TEXT, PRIMARY KEY (user, item_id));
+CREATE TABLE IF NOT EXISTS user_blocks (user TEXT, kind TEXT, value TEXT, time TEXT, PRIMARY KEY (user, kind, value));  -- kind: author (banned from the app)
 CREATE TABLE IF NOT EXISTS positions (user TEXT PRIMARY KEY, position TEXT, updated TEXT);  -- read up to (a timeline id)
 CREATE TABLE IF NOT EXISTS events (item_id TEXT, kind TEXT, time TEXT, user TEXT);
 CREATE TABLE IF NOT EXISTS agent_events (id INTEGER PRIMARY KEY, source TEXT, time TEXT, host TEXT, body TEXT, user TEXT);

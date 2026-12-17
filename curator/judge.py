@@ -83,23 +83,38 @@ def apply_shared_rules(conn, ids: list[str]) -> None:
 
 
 def apply_reader_rules(conn, user: str, ids: list[str], rules: dict) -> None:
-    """A reader's own rules (sources.yaml `rules:`): blocked_domains and drop_title_patterns."""
+    """A reader's own rules (sources.yaml `rules:`): blocked_domains, blocked_authors
+    (a person's name, any case; matches the item's author) and drop_title_patterns."""
     blocked = {d.lower() for d in rules.get("blocked_domains") or []}
+    authors = {str(a).lower().strip() for a in rules.get("blocked_authors") or [] if a is not None} - {""}
     patterns = [re.compile(p) for p in rules.get("drop_title_patterns") or []]
-    if not ids or not (blocked or patterns):
+    if not ids or not (blocked or authors or patterns):
         return
-    for row in conn.execute(f"SELECT id, canonical, title FROM items WHERE id IN ({marks(ids)})", ids).fetchall():
+    for row in conn.execute(f"SELECT id, canonical, title, author FROM items WHERE id IN ({marks(ids)})", ids).fetchall():
         host = row["canonical"].split("/")[2]
         parts = host.split(".")
         rule = None
         if any(".".join(parts[i:]) in blocked for i in range(len(parts))):
             rule = f"blocked domain {host}"
+        elif (row["author"] or "").lower().strip() in authors:  # (no author: "" is never in the set)
+            rule = f"blocked author {row['author']}"
         elif hit := next((p.pattern for p in patterns if p.search(row["title"])), None):
             rule = f"title matches {hit}"
         if rule:
             conn.execute("INSERT INTO judgments (user, item_id, rule) VALUES (?, ?, ?) "
                          "ON CONFLICT (user, item_id) DO UPDATE SET rule = excluded.rule", (user, row["id"], rule))
     conn.commit()
+
+
+def blocked_authors(conn, user: str) -> list[str]:
+    """The authors a reader banned from the app (their `blocked_authors` rules add to these)."""
+    return [r["value"] for r in conn.execute("SELECT value FROM user_blocks WHERE user = ? AND kind = 'author'", (user,))]
+
+
+def reader_rules(conn, profile: Profile) -> dict:
+    """The reader's sources.yaml rules plus the authors they banned in the app."""
+    rules = profile.sources["rules"]
+    return {**rules, "blocked_authors": [*(rules.get("blocked_authors") or []), *blocked_authors(conn, profile.user)]}
 
 
 def visible(conn, keys: set[str], ids: list[str]) -> list[str]:
@@ -271,6 +286,6 @@ def judge_for(conn, profile: Profile, ids: list[str]) -> None:
     mine = visible(conn, profile.sources["keys"], ids)
     if not mine:
         return
-    apply_reader_rules(conn, profile.user, mine, profile.sources["rules"])
+    apply_reader_rules(conn, profile.user, mine, reader_rules(conn, profile))
     judge_jev(conn, profile, mine)
     judge_local(conn, profile, mine)

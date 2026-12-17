@@ -28,7 +28,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from curator import follow, instagram, mastodon_connect, people, reader, shell, store
+from curator import follow, instagram, judge, mastodon_connect, people, reader, shell, store
 from curator.auth import AuthUnavailable, User, user_from_token
 from curator.collect import shared_sources
 from curator.feeds import DEAD_AFTER
@@ -175,6 +175,32 @@ def bookmark(conn, who: Who, request, body):
 
 def bookmarks(conn, who: Who, request, body):
     return reader.bookmarks(conn, who.id)
+
+
+def block_list(conn, who: Who, request, body):
+    return {"authors": judge.blocked_authors(conn, who.id)}
+
+
+def block(conn, who: Who, request, body):
+    """{item_id} (ban that item's author) or {author}: their items stop
+    reaching you, now and from here on. `/api/unblock` takes the same."""
+    author = str(body.get("author") or "").strip()
+    if not author and (item := reader.resolve(conn, who.profile, body)):
+        author = (conn.execute("SELECT author FROM items WHERE id = ?", (item,)).fetchone()["author"] or "").strip()
+    if not author:
+        return JSONResponse({"error": "no author to block"}, status_code=422)
+    if request.url.path.endswith("/unblock"):
+        conn.execute("DELETE FROM user_blocks WHERE user = ? AND kind = 'author' AND value = ? COLLATE NOCASE", (who.id, author))
+        conn.execute("UPDATE judgments SET rule = NULL WHERE user = ? AND rule LIKE 'blocked author%' AND item_id IN "
+                     "(SELECT id FROM items WHERE LOWER(TRIM(author)) = ?)", (who.id, author.lower()))
+    else:
+        conn.execute("INSERT OR IGNORE INTO user_blocks VALUES (?, 'author', ?, ?)", (who.id, author, now()))
+    conn.commit()
+    # Settle this author's items against the rules that now stand.
+    ids = [r["id"] for r in conn.execute("SELECT id FROM items WHERE LOWER(TRIM(author)) = ?", (author.lower(),))]
+    judge.apply_reader_rules(conn, who.id, judge.visible(conn, who.profile.sources["keys"], ids), judge.reader_rules(conn, who.profile))
+    changed(request, who)
+    return {"ok": True, "author": author, "authors": judge.blocked_authors(conn, who.id)}
 
 
 def search(conn, who: Who, request, body):
@@ -605,6 +631,9 @@ app = Starlette(
         Route("/api/vote", api(vote), methods=["POST"]),
         Route("/api/bookmark", api(bookmark), methods=["POST"]),
         Route("/api/bookmarks", api(bookmarks)),
+        Route("/api/blocks", api(block_list)),
+        Route("/api/block", api(block), methods=["POST"]),
+        Route("/api/unblock", api(block), methods=["POST"]),
         Route("/api/search", api(search)),
         Route("/api/event", api(event), methods=["POST"]),
         Route("/api/profile", api(profile), methods=["GET", "PUT"]),

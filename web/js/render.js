@@ -432,7 +432,7 @@ function viaLine(via) {
 // A curated article. `data-id` is its place in the timeline (a Mastodon-style
 // id), `data-item` the curator's id for votes. Tapping the card anywhere opens
 // the source; `onOpen(item)` is told when it does.
-export function renderCurated(item, { onVote, onBookmark, onOpen }) {
+export function renderCurated(item, { onVote, onBookmark, onBlock, onOpen }) {
   const vote = item.vote || 0;
   const bookmarked = !!item.bookmarked;
   const href = safeUrl(item.url);
@@ -505,6 +505,22 @@ export function renderCurated(item, { onVote, onBookmark, onOpen }) {
   const footer = el('footer', {}, ...voteButtons(article, vote, (v) => onVote(item, v)));
   if (onBookmark) {
     footer.append(actionButton('Bookmark', '🔖', 0, bookmarked, (on) => onBookmark(item, on)));
+  }
+  if (onBlock && item.writer) {
+    const ban = el('button', { type: 'button', class: 'act', title: `Never show ${item.writer}`, 'aria-label': `Block ${item.writer}` },
+      el('span', { class: 'icon', text: '🚫' }));
+    ban.addEventListener('click', async () => {
+      if (!confirm(`Never show anything by ${item.writer}? You can undo this in Settings.`)) return;
+      ban.disabled = true;
+      try {
+        await onBlock(item);
+        article.remove();
+      } catch (err) {
+        ban.disabled = false;
+        alert(err.message);
+      }
+    });
+    footer.append(ban);
   }
   footer.append(openLink);
   article.append(footer);
